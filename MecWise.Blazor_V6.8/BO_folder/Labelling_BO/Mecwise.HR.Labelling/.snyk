@@ -1,0 +1,7 @@
+# Snyk (https://snyk.io) policy file
+# tools\ and tests\ are Python command-line tools, the cloud job and test scripts. They are run by hand (or in Azure)
+# and are never deployed to the MecWise server, so they are left out of the module's code scan.
+exclude:
+  global:
+    - tools/**
+    - tests/**

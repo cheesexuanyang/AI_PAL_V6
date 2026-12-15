@@ -1,0 +1,253 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Get photos ready - tests</title>
+<style>body{font-family:Roboto,"Segoe UI",sans-serif;margin:16px}#results{white-space:pre-wrap;font:12px monospace}</style>
+<!-- the MecWise site has rules like this one for short class names (".up" moved the Uploaded chip, 23 Oct 2026) -->
+<style>.up,.run,.chk,.ok,.drop,.keep,.lab,.sub,.now,.done,.on,.good,.bad{transform:translateY(-100%)!important}</style>
+</head><body>
+<!-- Get photos ready (TRN_LABEL_BLZ.js photosMount, 23 Oct 2026) with fake data and a fake BO: nothing reaches a server.
+     Open in a browser (or headless Edge with --dump-dom); the checks print below. -->
+<div id="SCR__LIT_PHOTOS"><span>blazor-owned</span></div>
+<pre id="results">RUNNING</pre>
+<script src="../../user-include/TRN_LABEL_BLZ.js"></script>
+<script>
+(async function () {
+  var log = [], fails = 0;
+  function ok(name, cond) { log.push((cond ? "ok    " : "FAIL  ") + name); if (!cond) fails++; }
+  var errs = []; window.addEventListener("error", function (e) { errs.push(e.message); });
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  var id = "SCR__LIT_PHOTOS", host = document.getElementById(id);
+  var q = function (s) { return host.querySelector(s); }, qa = function (s) { return Array.prototype.slice.call(host.querySelectorAll(s)); };
+  var byText = function (sel, text) { return qa(sel).filter(function (b) { return b.textContent.indexOf(text) >= 0; })[0]; };
+  var calls = [], answers = {};
+  var ref = { invokeMethodAsync: function (method) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    calls.push({ method: method, args: args });
+    return Promise.resolve(answers[method] || JSON.stringify({ ok: true, message: method + " done" }));
+  } };
+  function item(file, gpt, extra) {
+    return Object.assign({ file: file, stem: file.replace(/\.[^.]+$/, ""), gpt: gpt, note: "", putBack: false, takenOut: false,
+                           toLabel: gpt === "kept", labelled: false, id: "tA-" + file.replace(/\W/g, "") }, extra || {});
+  }
+  function data(extra) {
+    return Object.assign({
+      ok: true, message: "", readOnly: false, useCase: "PADDY", folder: "PADDY", filterOn: true, gptBoxes: true, photosPerRun: 2,
+      maxPerRun: 100, estimate: { filterPerPhoto: 0.002, labelPerPhoto: 0.25, labelMinutes: 1, tilesMinutes: 0.2, filterSeconds: 3 },
+      batch: "",
+      batches: [
+        { batch: "2026-10-23", photos: 4, stage: "check", filtered: true, kept: 3, dropped: 1, putBack: 0, takenOut: 0, toLabel: 3, labelled: 0,
+          left: 3, spent: 0.01, question: "rice?", run: null,
+          items: [item("a.jpg", "kept"), item("b.jpg", "kept"), item("c.jpg", "dropped", { note: "a road with cars" }), item("d.jpg", "kept")] },
+        { batch: "2026-10-22", photos: 3, stage: "uploaded", filtered: false, kept: 0, dropped: 0, putBack: 0, takenOut: 0, toLabel: 0, labelled: 0,
+          left: 0, spent: 0, question: "rice?", run: null, items: [item("e.jpg", ""), item("f.jpg", ""), item("g.jpg", "")] },
+        { batch: "2026-10-21", photos: 2, stage: "labelling", filtered: true, kept: 2, dropped: 0, putBack: 0, takenOut: 0, toLabel: 2, labelled: 0,
+          left: 2, spent: 0.3, question: "rice?",
+          run: { state: "running", step: "label", done: 1, total: 2, current: "i.jpg", message: "", at: "", late: false, cost: 0.25 },
+          items: [item("h.jpg", "kept"), item("i.jpg", "kept")] }
+      ] }, extra || {});
+  }
+  try {
+    ok("photosMount draws", trnLabel.photosMount(id, "s1", JSON.stringify(data()), ref) === "ok");
+    ok("Blazor's own content is left alone", host.firstElementChild.textContent === "blazor-owned" && host.children.length === 2);
+    ok("three panels: batches, the open batch, its summary", qa(".tl-i-main > .tl-i-panel").length === 3);
+    var moved = qa(".tl-p-chip,.tl-p-badge,.tl-p-step,.tl-p-sub,.tl-p-info,.tl-p-seg button").filter(function (e) { return getComputedStyle(e).transform !== "none"; });
+    ok("the site's short-named styles can't move the tab's chips, badges and steps (" + moved.length + " moved)", moved.length === 0);
+    var bt = qa("[data-batch]").map(function (b) { return b.textContent; });
+    ok("the batches with their stage: " + bt.join(" | "), bt.length === 3 && bt[0].indexOf("To check") > 0 && bt[1].indexOf("Uploaded") > 0 && bt[2].indexOf("Labelling") > 0);
+    ok("the first batch is open; the steps say Your check now", q(".tl-i-folder.on").getAttribute("data-batch") === "2026-10-23" && q(".tl-p-step.tl-p-now").textContent === "3. Your check");
+    var leftOut = qa(".tl-p-card.tl-p-out").map(function (c) { return c.querySelector(".tl-i-fn").textContent; });
+    ok("Left out: c.jpg, greyed, with GPT's reason and Put back", leftOut.join() === "c.jpg" && byText(".tl-p-note", "a road with cars") && byText("[data-putback]", "Put back"));
+    var picks = qa(".tl-i-card.sel").map(function (c) { return c.getAttribute("data-pick"); });
+    ok("this run's share is ticked: 2 of the 3 to label, spread across the batch (" + picks.join(", ") + ")", picks.join() === "a.jpg,d.jpg");
+    ok("every card has its thumbnail element (big on hover)", qa(".tl-p-card i.tl-th").length === 4 && q("i.tl-th-tA-ajpg"));
+    var go = q("[data-act=label]");
+    ok("the button: Label 2 of 3 photos", go && go.textContent === "Label 2 of 3 photos" && !go.disabled);
+    ok("the estimate: GPT's cost and time, and the one that waits", byText(".tl-p-est", "About $0.50 · about 3 minutes · the other 1 wait for the next run"));
+    ok("With GPT boxes is the default choice", q("[data-choice=gpt]").classList.contains("tl-p-on") && !q("[data-choice=none]").classList.contains("tl-p-on"));
+    q("[data-pick='b.jpg']").click();
+    ok("a third tick is refused: at most 2 a run, set in ⚙ AI settings", !q("[data-pick='b.jpg']").classList.contains("sel") && byText(".tl-i-msg", "At most 2 photos a run (⚙ AI settings, Labelling tab). Untick one first."));
+    q("[data-pick='a.jpg']").click();
+    q("[data-pick='b.jpg']").click();
+    picks = qa(".tl-i-card.sel").map(function (c) { return c.getAttribute("data-pick"); });
+    ok("untick a, tick b: " + picks.join(", "), picks.join() === "b.jpg,d.jpg");
+    q("[data-act=pickagain]").click();
+    picks = qa(".tl-i-card.sel").map(function (c) { return c.getAttribute("data-pick"); });
+    ok("Pick again: the spread again (" + picks.join(", ") + ")", picks.join() === "a.jpg,d.jpg");
+    // No GPT boxes (26 Oct 2026, was "Tiles only"): free, so every photo goes in one run, and nothing is labelled yet -
+    // the photos are sent to Labelling
+    q("[data-choice=none]").click();
+    picks = qa(".tl-i-card.sel").map(function (c) { return c.getAttribute("data-pick"); });
+    ok("No AI boxes: no AI cost, every photo to label ticked (" + picks.join(", ") + ")", q("[data-choice=none]").classList.contains("tl-p-on") &&
+       q("[data-choice=none]").textContent === "No AI boxes" && q("[data-choice=gpt]").textContent === "With AI boxes" && byText(".tl-p-est", "No AI cost") && picks.join() === "a.jpg,b.jpg,d.jpg");
+    go = q("[data-act=label]");
+    ok("No AI boxes: Send 3 photos to Labelling; the last step is Send to Labelling; 'ticked = sent in this run: 3, all at once'", go.textContent === "Send 3 photos to Labelling" &&
+       qa(".tl-p-step")[3].textContent === "4. Send to Labelling" && byText(".tl-p-sub", "ticked = sent in this run: 3, all at once (no AI boxes, so no cost)"));
+    q("[data-choice=gpt]").click();
+    picks = qa(".tl-i-card.sel").map(function (c) { return c.getAttribute("data-pick"); });
+    ok("back to With AI boxes: this run's share again, 2 spread (" + picks.join(", ") + "), Label 2 of 3 photos", picks.join() === "a.jpg,d.jpg" && q("[data-act=label]").textContent === "Label 2 of 3 photos");
+    q("[data-choice=none]").click();
+    q("[data-act=label]").click();
+    var ask = q(".tl-p-ask");
+    ok("Send asks first: " + (ask ? ask.textContent.slice(0, 110) : "none"), ask && ask.textContent.indexOf("Send 3 photos to Labelling? Each is cut into tiles, with no AI boxes: people draw every box. No AI cost,") === 0 &&
+       ask.textContent.indexOf("wait for the next run") < 0 && byText(".tl-p-ask [data-act=yes]", "Send to Labelling"));
+    q("[data-act=no]").click();
+    ok("Cancel closes it, nothing sent", !q(".tl-p-ask") && calls.length === 0);
+    q("[data-act=label]").click();
+    q("[data-act=yes]").click();
+    await sleep(20);
+    var run = calls.filter(function (c) { return c.method === "PhotosRunFromJs"; })[0];
+    ok("Send to Labelling sends every photo to label and the choice", run && run.args.join("|") === '2026-10-23|label|["a.jpg","b.jpg","d.jpg"]|none');
+    ok("...and shows the answer", byText(".tl-i-msg", "PhotosRunFromJs done"));
+
+    // the use case's settings in the summary line: GPT boxes off on the row (a use case seen for the first time takes
+    // the row's choice: No GPT boxes, every photo ticked), then photos kept whole
+    trnLabel.photosMount(id, "s1b", JSON.stringify(data({ useCase: "ZZOFF", folder: "ZZOFF", gptBoxes: false })), ref);
+    picks = qa(".tl-i-card.sel").map(function (c) { return c.getAttribute("data-pick"); });
+    ok("AI boxes off on the row: No AI boxes chosen, all 3 ticked, 'AI boxes off · all photos in one run · cut into tiles' (" + picks.join(", ") + ")",
+       q("[data-choice=none]").classList.contains("tl-p-on") && picks.join() === "a.jpg,b.jpg,d.jpg" &&
+       q(".tl-p-set").textContent === "Filter on · AI boxes off · all photos in one run · cut into tiles (⚙ AI settings)");
+    trnLabel.photosMount(id, "s1c", JSON.stringify(data({ cut: "whole" })), ref);
+    ok("photos kept whole: '… 2 photos a run · whole photos'", q(".tl-p-set").textContent === "Filter on · AI boxes on · 2 photos a run · whole photos (⚙ AI settings)");
+    q("[data-choice=gpt]").click();
+    q("[data-act=label]").click();
+    ask = q(".tl-p-ask");
+    ok("whole photos: 'Label 2 photos? Each stays whole and GPT draws first boxes.'", ask && ask.textContent.indexOf("Label 2 photos? Each stays whole and GPT draws first boxes.") === 0);
+    q("[data-act=no]").click();
+    // several AIs (the 3-AI build, 16 Nov 2026): the box names them, with the estimate the server makes from them
+    trnLabel.photosMount(id, "s1e", JSON.stringify(data({ ais: ["GPT", "Gemini 4 Argon", "Qwen 3.8 Flash"],
+      estimate: { filterPerPhoto: 0.002, labelPerPhoto: 1.323, labelMinutes: 3.94, tilesMinutes: 0.2, filterSeconds: 3 } })), ref);
+    q("[data-choice=gpt]").click();
+    ok("several AIs: the estimate follows them (About $2.65 for 2 photos)", byText(".tl-p-est", "About $2.65"));
+    q("[data-act=label]").click();
+    ask = q(".tl-p-ask");
+    ok("several AIs: 'Label 2 photos? Each is cut into tiles and GPT, Gemini 4 Argon and Qwen 3.8 Flash draw first boxes. About $2.65'",
+       ask && ask.textContent.indexOf("Label 2 photos? Each is cut into tiles and GPT, Gemini 4 Argon and Qwen 3.8 Flash draw first boxes. About $2.65") === 0);
+    q("[data-act=no]").click();
+    calls.length = 0;
+    trnLabel.photosMount(id, "s1d", JSON.stringify(data()), ref);
+
+    calls.length = 0;
+    byText("[data-putback]", "Put back").click();
+    await sleep(20);
+    var chk = calls.filter(function (c) { return c.method === "PhotosCheckFromJs"; })[0];
+    ok("Put back sends the whole new check", chk && chk.args.join("|") === '2026-10-23|["c.jpg"]|[]');
+    trnLabel.photosMount(id, "s2", JSON.stringify(data()), ref);   // the BO draws again (here: the same data)
+    calls.length = 0;
+    q("[data-takeout='b.jpg']").click();
+    await sleep(20);
+    chk = calls.filter(function (c) { return c.method === "PhotosCheckFromJs"; })[0];
+    ok("Take out sends it too", chk && chk.args.join("|") === '2026-10-23|[]|["b.jpg"]');
+
+    // the BO draws again after the check: c put back, b taken out
+    var d2 = data();
+    var b2 = d2.batches[0];
+    b2.items[1].takenOut = true; b2.items[1].toLabel = false;
+    b2.items[2].putBack = true; b2.items[2].toLabel = true;
+    b2.putBack = 1; b2.takenOut = 1;
+    trnLabel.photosMount(id, "s3", JSON.stringify(d2), ref);
+    ok("after the check: c moves to the list to label, with Undo put back", q("[data-pick='c.jpg']") && byText("[data-putback]", "Undo put back") && !qa(".tl-p-out").some(function (c) { return c.textContent.indexOf("c.jpg") >= 0 && !c.querySelector("[data-pick]"); }));
+    ok("...b is greyed, Taken out, with Undo take out, and can't be ticked", byText(".tl-p-badge", "Taken out") && byText("[data-takeout='b.jpg']", "Undo take out") && !q("[data-pick='b.jpg']"));
+    picks = qa(".tl-i-card.sel").map(function (c) { return c.getAttribute("data-pick"); });
+    ok("the ticks still to label stay (" + picks.join(", ") + ")", picks.join() === "a.jpg,d.jpg");
+
+    // the uploaded batch
+    calls.length = 0;
+    q("[data-batch='2026-10-22']").click();
+    await sleep(10);
+    ok("opening a batch tells the BO (its thumbnails)", calls.some(function (c) { return c.method === "PhotosBatchFromJs" && c.args[0] === "2026-10-22"; }));
+    ok("uploaded: Filter is next", q(".tl-p-step.tl-p-now").textContent === "2. Filter" && q("[data-act=filter]").textContent === "Filter 3 photos" && byText(".tl-p-est", "About $0.01"));
+    ok("...and no ticks before the filter", !q("[data-pick]"));
+    q("[data-act=filter]").click();
+    ok("Filter asks first", q(".tl-p-ask") && q(".tl-p-ask").textContent.indexOf("Filter 3 photos? GPT checks each one against your filter question.") === 0);
+    q("[data-act=yes]").click();
+    await sleep(20);
+    run = calls.filter(function (c) { return c.method === "PhotosRunFromJs"; })[0];
+    ok("Start filter sends the batch and the step", run && run.args[0] === "2026-10-22" && run.args[1] === "filter" && run.args[2] === "[]");
+
+    // the batch being labelled
+    q("[data-batch='2026-10-21']").click();
+    ok("a run that is going: its progress, and the button waits", byText(".tl-p-prog", "Labelling photo 2 of 2 · $0.25 so far") && q(".tl-i-go").disabled && q(".tl-i-go").textContent === "Labelling…");
+    var d3 = data();
+    d3.batches[2].run = { state: "waiting", step: "label", done: 0, total: 0, current: "", message: "", at: "", late: true, cost: 0 };
+    trnLabel.photosMount(id, "s4", JSON.stringify(d3), ref);
+    ok("a fresh drawing keeps the open batch", q(".tl-i-folder.on").getAttribute("data-batch") === "2026-10-21");
+    calls.length = 0;
+    ok("an order the cloud hasn't taken for long: Wake the cloud again", byText(".tl-p-prog", "hasn't started the label run yet") && q("[data-act=wake]"));
+    q("[data-act=wake]").click();
+    await sleep(20);
+    run = calls.filter(function (c) { return c.method === "PhotosRunFromJs"; })[0];
+    ok("...which asks the BO for the same step (the server rings again)", run && run.args[0] === "2026-10-21" && run.args[1] === "label");
+
+    // part labelled
+    var d4 = data();
+    d4.batches[0].items[0].labelled = true; d4.batches[0].labelled = 1; d4.batches[0].left = 2; d4.batches[0].stage = "ready";
+    d4.batch = "2026-10-23";
+    trnLabel.photosMount(id, "s5", JSON.stringify(d4), ref);
+    q("[data-batch='2026-10-23']").click();
+    ok("part labelled: what is waiting in Import from the cloud, and Open Import from the cloud", byText(".tl-p-info", "1 photo is labelled and waiting in Import from the cloud (+ New).") &&
+       q("[data-act=open]") && q("[data-act=open]").textContent === "Open Import from the cloud" && byText(".tl-i-hint", "Labelled photos show up in Import from the cloud, on + New."));
+    ok("...the labelled photo is in its own section, not tickable", byText(".tl-p-badge", "Labelled") && !q("[data-pick='a.jpg']"));
+    calls.length = 0;
+    q("[data-act=open]").click();
+    await sleep(20);
+    ok("Open Import from the cloud asks the BO for that batch", calls.some(function (c) { return c.method === "PhotosOpenImportFromJs" && c.args[0] === "2026-10-23"; }));
+
+    // the count while a run goes (26 Oct, UT-5): the cloud says how many only once the first photo is done
+    var d6 = data(); d6.batch = "2026-10-21";
+    d6.batches[2].run = { state: "running", step: "label", done: 0, total: 0, current: "", message: "", at: "", late: false, cost: 0,
+                          order: "PADDY_2026-10-21_label_20261026010101.json" };
+    trnLabel.photosMount(id, "s5b", JSON.stringify(d6), ref);
+    q("[data-batch='2026-10-21']").click();
+    ok("a label run the cloud hasn't counted yet: no guess from the photos left (UT-5 said 1 of 2)", byText(".tl-p-prog", "Labelling the first photo") && !byText(".tl-p-prog", " of 2"));
+    var d7 = data(); d7.batch = "2026-10-23";
+    trnLabel.photosMount(id, "s5c", JSON.stringify(d7), ref);
+    q("[data-batch='2026-10-23']").click();
+    answers.PhotosRunFromJs = JSON.stringify({ ok: true, message: "The label run is on its way.", order: "orders/photos/PADDY_2026-10-23_label_20261026020202.json" });
+    calls.length = 0;
+    q("[data-act=label]").click();
+    q("[data-act=yes]").click();
+    await sleep(20);
+    delete answers.PhotosRunFromJs;
+    run = calls.filter(function (c) { return c.method === "PhotosRunFromJs"; })[0];
+    var sent = run ? JSON.parse(run.args[2]).length : 0;
+    d7.batches[0].run = { state: "running", step: "label", done: 0, total: 0, current: "", message: "", at: "", late: false, cost: 0,
+                          order: "PADDY_2026-10-23_label_20261026020202.json" };
+    d7.batches[0].stage = "labelling";
+    trnLabel.photosMount(id, "s5d", JSON.stringify(d7), ref);
+    ok("...a run this window started: the count it sent (" + sent + ")", sent > 0 && byText(".tl-p-prog", "Labelling photo 1 of " + sent));
+    var d8 = data(); d8.batch = "2026-10-22";
+    d8.batches[1].run = { state: "running", step: "filter", done: 0, total: 0, current: "", message: "", at: "", late: false, cost: 0,
+                          order: "PADDY_2026-10-22_filter_20261026030303.json" };
+    d8.batches[1].stage = "filtering";
+    trnLabel.photosMount(id, "s5e", JSON.stringify(d8), ref);
+    q("[data-batch='2026-10-22']").click();
+    ok("...a filter run checks the whole batch: 1 of its 3 photos", byText(".tl-p-prog", "GPT is checking photo 1 of 3"));
+
+    // a use case with the filter off: straight to Label
+    var d5 = data({ useCase: "ZZNEW", folder: "ZZNEW", filterOn: false, gptBoxes: false });
+    d5.batches = [{ batch: "2026-10-24", photos: 2, stage: "uploaded", filtered: false, kept: 0, dropped: 0, putBack: 0, takenOut: 0, toLabel: 2,
+                    labelled: 0, left: 2, spent: 0, question: "", run: null,
+                    items: [item("j.jpg", "", { toLabel: true }), item("k.jpg", "", { toLabel: true })] }];
+    trnLabel.photosMount(id, "s6", JSON.stringify(d5), ref);
+    ok("filter off (GPT boxes off too): two steps, Send to Labelling is next, no Left out, no Take out", qa(".tl-p-step").length === 2 && q(".tl-p-step.tl-p-now").textContent === "2. Send to Labelling" && !byText(".tl-p-sec", "Left out") && !q("[data-takeout]"));
+    ok("...another use case starts on its own default: AI boxes off, so Tiles only", q("[data-choice=none]").classList.contains("tl-p-on") && byText(".tl-p-est", "No AI cost"));
+    picks = qa(".tl-i-card.sel").map(function (c) { return c.getAttribute("data-pick"); });
+    ok("...and its own ticks: both of its 2 photos (" + picks.join(", ") + ")", picks.join() === "j.jpg,k.jpg");
+    trnLabel.photosMount(id, "s6b", JSON.stringify(data()), ref);
+    ok("back to PADDY: its default choice again (GPT boxes)", q("[data-choice=gpt]").classList.contains("tl-p-on"));
+
+    // nothing waiting, and read only
+    trnLabel.photosMount(id, "s7", JSON.stringify(data({ batches: [] })), ref);
+    ok("no batches: where to upload, and Look again", host.textContent.indexOf("A batch shows up here once its photos are uploaded to raw/PADDY/<batch>/") >= 0 && q("[data-act=refresh]"));
+    trnLabel.photosMount(id, "s8", JSON.stringify(data({ readOnly: true })), ref);
+    ok("read only: the buttons are off, and it says why", q("[data-act=label]").disabled && byText(".tl-i-msg", "needs the right to add photos"));
+    ok("photosIsMounted: this drawing yes, another no", trnLabel.photosIsMounted(id, "s8") === "yes" && trnLabel.photosIsMounted(id, "old") === "no");
+    trnLabel.photosNote(id, "Looking for PADDY photos in the cloud...");
+    ok("photosNote puts one line in its place", q(".tl-i-note").textContent === "Looking for PADDY photos in the cloud..." && !q(".tl-i-main"));
+  } catch (e) { log.push("ERROR " + e.message + " " + e.stack); fails++; }
+  ok("no page errors", errs.length === 0);
+  log.push("");
+  log.push(fails ? fails + " CHECK(S) FAILED" : "ALL CHECKS PASSED");
+  document.getElementById("results").textContent = log.join("\n");
+})();
+</script>
+</body></html>

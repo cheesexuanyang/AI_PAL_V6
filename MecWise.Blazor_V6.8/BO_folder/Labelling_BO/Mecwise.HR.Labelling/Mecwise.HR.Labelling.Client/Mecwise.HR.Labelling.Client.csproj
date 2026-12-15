@@ -1,0 +1,132 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Dapper">
+      <HintPath>..\References\Dapper.dll</HintPath>
+    </Reference>
+    <Reference Include="ePlatform.CommonClasses">
+      <HintPath>..\References\ePlatform.CommonClasses.dll</HintPath>
+    </Reference>
+    <Reference Include="ePlatform.EpfBase">
+      <HintPath>..\References\ePlatform.EpfBase.dll</HintPath>
+    </Reference>
+    <Reference Include="ePlatform.EpfBO">
+      <HintPath>..\References\ePlatform.EpfBO.dll</HintPath>
+    </Reference>
+    <Reference Include="ePlatform.EpfObjects">
+      <HintPath>..\References\ePlatform.EpfObjects.dll</HintPath>
+    </Reference>
+    <Reference Include="ePlatform.FileAccess">
+      <HintPath>..\References\ePlatform.FileAccess.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor">
+      <HintPath>..\References\MecWise.Blazor.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Api">
+      <HintPath>..\References\MecWise.Blazor.Api.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Api.Client">
+      <HintPath>..\References\MecWise.Blazor.Api.Client.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Api.DataAccess">
+      <HintPath>..\References\MecWise.Blazor.Api.DataAccess.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Api.Filters">
+      <HintPath>..\References\MecWise.Blazor.Api.Filters.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Api.Repositories">
+      <HintPath>..\References\MecWise.Blazor.Api.Repositories.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Api.Services">
+      <HintPath>..\References\MecWise.Blazor.Api.Services.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Api.WorkflowServer">
+      <HintPath>..\References\MecWise.Blazor.Api.WorkflowServer.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Common">
+      <HintPath>..\References\MecWise.Blazor.Common.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Components">
+      <HintPath>..\References\MecWise.Blazor.Components.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Entities">
+      <HintPath>..\References\MecWise.Blazor.Entities.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Host">
+      <HintPath>..\References\MecWise.Blazor.Host.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Utilities.Client">
+      <HintPath>..\References\MecWise.Blazor.Utilities.Client.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Workflow">
+      <HintPath>..\References\MecWise.Blazor.Workflow.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Workflow.Client">
+      <HintPath>..\References\MecWise.Blazor.Workflow.Client.dll</HintPath>
+    </Reference>
+    <Reference Include="Mecwise.Messenger.CommonClasses">
+      <HintPath>..\References\Mecwise.Messenger.CommonClasses.dll</HintPath>
+    </Reference>
+    <Reference Include="Mecwise.Messenger.Entities">
+      <HintPath>..\References\Mecwise.Messenger.Entities.dll</HintPath>
+    </Reference>
+    <Reference Include="Mecwise.Messenger.Service">
+      <HintPath>..\References\Mecwise.Messenger.Service.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.ReportBase">
+      <HintPath>..\References\MecWise.ReportBase.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.ReportProvider">
+      <HintPath>..\References\MecWise.ReportProvider.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.ReportWeb">
+      <HintPath>..\References\MecWise.ReportWeb.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Security">
+      <HintPath>..\References\MecWise.Security.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Security.BO.Client">
+      <HintPath>..\References\MecWise.Security.BO.Client.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.ServiceBaseV5">
+      <HintPath>..\References\MecWise.ServiceBaseV5.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Utilities.BO.Client">
+      <HintPath>..\References\MecWise.Utilities.BO.Client.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.UtilitiesCommon">
+      <HintPath>..\References\MecWise.UtilitiesCommon.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.WorkflowCommon">
+      <HintPath>..\References\MecWise.WorkflowCommon.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.WorkflowServer.BO.Client">
+      <HintPath>..\References\MecWise.WorkflowServer.BO.Client.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.XtraReportCommon">
+      <HintPath>..\References\MecWise.XtraReportCommon.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.AspNetCore.Components">
+      <HintPath>..\References\Microsoft.AspNetCore.Components.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.JSInterop">
+      <HintPath>..\References\Microsoft.JSInterop.dll</HintPath>
+    </Reference>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>..\References\Newtonsoft.Json.dll</HintPath>
+    </Reference>
+    <Reference Include="OCRTools">
+      <HintPath>..\References\OCRTools.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+</Project>

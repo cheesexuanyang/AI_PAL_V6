@@ -1,0 +1,156 @@
+[
+ {
+  "name": "vb_list",
+  "w": 2380,
+  "h": 525,
+  "inches": 6.27,
+  "marks": 1
+ },
+ {
+  "name": "vb_new",
+  "w": 2380,
+  "h": 1143,
+  "inches": 6.27,
+  "marks": 4
+ },
+ {
+  "name": "vb_draft",
+  "w": 2380,
+  "h": 1143,
+  "inches": 6.27,
+  "marks": 4
+ },
+ {
+  "name": "vb_columns",
+  "w": 1118,
+  "h": 760,
+  "inches": 4.19,
+  "marks": 2
+ },
+ {
+  "name": "vb_preview",
+  "w": 1118,
+  "h": 1448,
+  "inches": 3.55,
+  "marks": 2
+ },
+ {
+  "name": "vb_title",
+  "w": 2000,
+  "h": 132,
+  "inches": 6.27,
+  "marks": 2
+ },
+ {
+  "name": "vb_publish_ask",
+  "w": 1808,
+  "h": 520,
+  "inches": 6.27,
+  "marks": 3
+ },
+ {
+  "name": "vb_live",
+  "w": 2008,
+  "h": 140,
+  "inches": 6.27,
+  "marks": 3
+ },
+ {
+  "name": "adhoc_list",
+  "w": 2000,
+  "h": 520,
+  "inches": 6.27,
+  "marks": 1
+ },
+ {
+  "name": "adhoc_table",
+  "w": 2380,
+  "h": 1143,
+  "inches": 6.27,
+  "marks": 2
+ },
+ {
+  "name": "adhoc_dashboard",
+  "w": 2380,
+  "h": 1143,
+  "inches": 6.27,
+  "marks": 3
+ },
+ {
+  "name": "adhoc_filtered",
+  "w": 2380,
+  "h": 1143,
+  "inches": 6.27,
+  "marks": 2
+ },
+ {
+  "name": "fb_builder",
+  "w": 2380,
+  "h": 1143,
+  "inches": 6.27,
+  "marks": 2
+ },
+ {
+  "name": "fb_gear",
+  "w": 1968,
+  "h": 275,
+  "inches": 6.27,
+  "marks": 1
+ },
+ {
+  "name": "fb_settings",
+  "w": 1500,
+  "h": 1480,
+  "inches": 4.66,
+  "marks": 5
+ },
+ {
+  "name": "fb_view_list",
+  "w": 1520,
+  "h": 1400,
+  "inches": 4.99,
+  "marks": 1
+ },
+ {
+  "name": "fb_design",
+  "w": 2380,
+  "h": 1143,
+  "inches": 6.27,
+  "marks": 4
+ },
+ {
+  "name": "fb_chart_tools",
+  "w": 1920,
+  "h": 840,
+  "inches": 6.27,
+  "marks": 4
+ },
+ {
+  "name": "fb_add_chart",
+  "w": 2361,
+  "h": 355,
+  "inches": 6.27,
+  "marks": 1
+ },
+ {
+  "name": "screen_dashboard",
+  "w": 2380,
+  "h": 486,
+  "inches": 6.27,
+  "marks": 0
+ },
+ {
+  "name": "vb_reopened",
+  "w": 2008,
+  "h": 140,
+  "inches": 6.27,
+  "marks": 2
+ },
+ {
+  "name": "vb_unpublish_ask",
+  "w": 1808,
+  "h": 600,
+  "inches": 6.27,
+  "marks": 2
+ }
+]

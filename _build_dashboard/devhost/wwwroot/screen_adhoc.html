@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ad Hoc dashboard - stand-in screen</title>
+<style>
+  body { font: 13px Roboto, "Segoe UI", sans-serif; margin: 16px; }
+  .bar { display: flex; gap: 10px; align-items: end; margin-bottom: 12px; }
+  label { display: block; font-size: 12px; }
+</style>
+</head>
+<body>
+<!-- Stand-in for Ad Hoc Query (NEW) (10 Dec 2026): the query comes from this page's address (?QueryType=BRWS&QueryID=...), the filter
+     box is the screen's DataSource (the stand-in .NET object answers ScreenJSCallBack OnGetScreenDataSource), Execute is the screen's
+     button (id "<instance>__btnExecute"). The box is the Literal the Form Builder writes for ViewFrom = query. -->
+<div class="bar">
+  <div><label for="empe">Employee ID (filter box EMPE_ID)</label><input id="empe" value="%"></div>
+  <div id="INST1__btnExecute_Container"><button id="INST1__btnExecute" type="button">Execute</button></div>
+</div>
+<div id="INST1__adhoc"><div class="vdash-screen" data-vdash-scrn="EPFV6_ADHOC_QUERY" data-vdash-field="adhoc" data-vdash-from="query" data-vdash-click="Y" style="height:520px">Dashboard of the query</div></div>
+<script>
+  window.vdPosts = [];
+  window._sessionInstance = { invokeMethodAsync: function (m, url, body) {
+    window.vdPosts.push(JSON.parse(body));
+    return fetch('/api/show', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body }).then(function (r) { return r.text(); });
+  } };
+  window._formFields = { INST1: { instance: { invokeMethodAsync: function (name, json) {
+    if (name === 'ScreenJSCallBack' && JSON.parse(json).EventType === 'OnGetScreenDataSource')
+      return Promise.resolve(JSON.stringify({ EMPE_ID: document.getElementById('empe').value, BRWS_GRID: [{ x: 1 }], OTHER_FIELD: 'x' }));
+    return Promise.resolve(null);
+  } } } };
+  var s = document.createElement('script'); s.src = 'js/user-include/viewdashboard-screen.js'; document.body.appendChild(s);
+</script>
+</body>
+</html>

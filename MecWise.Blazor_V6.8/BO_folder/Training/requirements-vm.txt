@@ -1,0 +1,11 @@
+# Step 2 (RF-DETR test) on the GPU VM, one command:
+#   C:\train\venv\Scripts\python.exe -m pip install -r C:\train\requirements-vm.txt
+# torch/torchvision are pinned to the CUDA 12.6 builds (+cu126). Without the pin, installing the rest swapped in
+# PyPI's CPU-only torch on 5 Oct 2026 ("Torch not compiled with CUDA enabled").
+# Same versions were tested on the office PC (CPU, Python 3.12) and installed on the VM (Python 3.14) on 5 Oct 2026.
+--extra-index-url https://download.pytorch.org/whl/cu126
+torch==2.14.1+cu126
+torchvision==0.29.1+cu126
+rfdetr[train]==1.11.2
+azure-storage-blob==12.31.0
+ultralytics==8.4.143    # only to score the old v7 model for the comparison; not part of the new pipeline

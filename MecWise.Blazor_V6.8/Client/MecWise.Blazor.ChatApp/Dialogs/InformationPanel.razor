@@ -1,0 +1,33 @@
+﻿@implements IDialogContentComponent<Information>
+@using MecWise.Blazor.ChatApp.Dialogs.Models;
+@using Microsoft.Fast.Components.FluentUI;
+
+<FluentDialogBody style="@($"display: flex; flex-direction: column; justify-content: flex-start; gap: 10px; height: 100%; font-size:{fontSize};")">
+    <div style="height: 2%;"></div>
+    <h3 style="text-align: center;">Information</h3>
+    <h6 style="text-align: center; width: 100%;">----- Build and Version -----</h6>
+    <span style="text-align: center; width: 100%;">@Content.BuildVersion</span>
+
+    <h6 style="text-align: center; width: 100%;">----- Azure OpenAI -----</h6>
+    <span style="text-align: left; width: 100%;"><strong>Instance:</strong> @Content.Instance</span>
+    <span style="text-align: left; width: 100%;"><strong>GPT Deployment Name:</strong>  @Content.AzureOpenAIGPTDeploymentName</span>
+    @* <span style="text-align: left; width: 100%;"><strong>GPT Model Name:</strong>  @Content.AzureOpenAIGPTModelName</span>
+    <span style="text-align: left; width: 100%;"><strong>GPT Model Version:</strong>  @Content.AzureOpenAIGPTModelVersion</span>
+
+    <h6 style="text-align: center; width: 100%;">----- Open Source Embeddings -----</h6>
+    <span style="text-align: left; width: 100%;"><strong>Embeddings Model:</strong> @Content.OpenSourceEmbeddingsModel</span>
+
+    <h6 style="text-align: center; width: 100%;">----- Azure AI Search -----</h6>
+    <span style="text-align: left; width: 100%;"><strong>Service Name:</strong> @Content.AzureAISearchServiceName</span>
+    <span style="text-align: left; width: 100%;"><strong>Index Name:</strong>  @Content.AzureAISearchIndexName</span>
+
+    <h6 style="text-align: center; width: 100%;">----- System Configuration -----</h6>
+    <span style="text-align: left; width: 100%;"><strong>System Language:</strong> @Content.SystemLanguage</span> *@
+</FluentDialogBody>
+
+
+@code {
+    [Parameter]
+    public Information Content { get; set; } = default!;
+    private string fontSize = "1.25rem";
+}

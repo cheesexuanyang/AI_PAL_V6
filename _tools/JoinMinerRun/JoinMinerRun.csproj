@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Console program for the View Builder's JoinMiner: reads the existing views' SQL and records the joins they use (AI_VIEW_JOIN_HINT).
+       It compiles the framework's own JoinMiner.cs (MecWise.Blazor.Api.Services, ChatApp\ViewBuilder) - no copy here.
+       Build, then run:
+         dotnet build -c Release -p:MecWiseDir="<your MecWise.Blazor_V6.8 folder>"
+         dotnet bin\Release\net8.0\JoinMinerRun.dll "<connection string>" -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>7.3</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MecWiseDir)\Server\MecWise.Blazor.Api.Services\ChatApp\ViewBuilder\JoinMiner.cs" Link="JoinMiner.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Data.SqlClient" Version="4.8.6" />
+  </ItemGroup>
+
+  <Target Name="CheckMecWiseDir" BeforeTargets="BeforeBuild" Condition="!Exists('$(MecWiseDir)\Server\MecWise.Blazor.Api.Services\ChatApp\ViewBuilder\JoinMiner.cs')">
+    <Error Text="Set MecWiseDir to your MecWise.Blazor_V6.8 folder: dotnet build -c Release -p:MecWiseDir=&quot;C:\...\MecWise.Blazor_V6.8&quot;" />
+  </Target>
+
+</Project>

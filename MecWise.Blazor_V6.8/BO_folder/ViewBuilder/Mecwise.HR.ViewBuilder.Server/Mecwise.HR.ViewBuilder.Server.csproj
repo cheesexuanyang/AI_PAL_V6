@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Server side of the View Builder screen (form AI_VIEW_DEF), 10 Dec 2026 - moved out of MecWise.Blazor.Api.Services into the
+       module's own DLL. The screen's client calls it as "Mecwise.HR.ViewBuilder.Server" / "AI_VIEW_DEF_BLZ".
+       Deploy: bin\<config>\Mecwise.HR.ViewBuilder.Server.dll -> APIServices\bin.
+       It builds against ..\References: the framework DLLs it uses (MecWise.Blazor.Api.Services holds the View Builder's SQL
+       builder, catalogue and agent; MecWise.Blazor.Utilities.Engine the browse save used by Publish) - refresh them from the
+       site build when the framework changes. -->
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{B6A1D0C4-3F52-4E1A-9A7E-5C2D8E0F4A61}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <AppDesignerFolder>Properties</AppDesignerFolder>
+    <RootNamespace>Mecwise.HR.ViewBuilder.Server</RootNamespace>
+    <AssemblyName>Mecwise.HR.ViewBuilder.Server</AssemblyName>
+    <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
+    <FileAlignment>512</FileAlignment>
+    <Deterministic>true</Deterministic>
+    <Refs>..\References</Refs>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- framework DLLs: compile against them only, the site already has them -->
+    <Reference Include="ePlatform.CommonClasses"><HintPath>$(Refs)\ePlatform.CommonClasses.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="ePlatform.EpfBase"><HintPath>$(Refs)\ePlatform.EpfBase.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="ePlatform.EpfBO"><HintPath>$(Refs)\ePlatform.EpfBO.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="ePlatform.EpfObjects"><HintPath>$(Refs)\ePlatform.EpfObjects.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="MecWise.Blazor.Api.DataAccess"><HintPath>$(Refs)\MecWise.Blazor.Api.DataAccess.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="MecWise.Blazor.Api.Repositories"><HintPath>$(Refs)\MecWise.Blazor.Api.Repositories.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="MecWise.Blazor.Api.Services"><HintPath>$(Refs)\MecWise.Blazor.Api.Services.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="MecWise.Blazor.Common"><HintPath>$(Refs)\MecWise.Blazor.Common.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="MecWise.Blazor.Entities"><HintPath>$(Refs)\MecWise.Blazor.Entities.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="MecWise.Blazor.Utilities.Engine"><HintPath>$(Refs)\MecWise.Blazor.Utilities.Engine.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="Newtonsoft.Json, Version=13.0.0.0, Culture=neutral, PublicKeyToken=30ad4fe6b2a6aeed, processorArchitecture=MSIL">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>$(Refs)\Newtonsoft.Json.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="System" />
+    <Reference Include="System.Configuration" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Data" />
+    <Reference Include="System.Web" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="Microsoft.CSharp" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="AI_VIEW_DEF_BLZ.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

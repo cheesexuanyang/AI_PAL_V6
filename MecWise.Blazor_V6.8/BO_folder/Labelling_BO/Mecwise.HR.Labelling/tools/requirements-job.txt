@@ -1,0 +1,6 @@
+# The cloud tiling job (tiling_job.py). Same versions as the office PC's C:\yolo\venv, so the tiles come out the same.
+pillow==12.3.0
+numpy==2.5.3
+requests==2.32.5
+azure-storage-blob==12.30.1
+azure-identity==1.26.0

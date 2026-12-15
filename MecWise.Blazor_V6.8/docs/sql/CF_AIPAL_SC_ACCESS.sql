@@ -1,0 +1,34 @@
+/*
+    Version 1.0, Create On 25/Sep/2026 by PhyoZin
+    - Initial Release
+    - This function will return SC_ACCESS records for @USER
+
+    Run BEFORE CF_MF_OPENAI_ACES.sql and CF_AGENTIC_AI.sql -- both use it.
+*/
+CREATE OR ALTER FUNCTION [dbo].[CF_AIPAL_SC_ACCESS]
+(
+    @USER VARCHAR(100)
+)
+RETURNS TABLE
+AS
+RETURN
+(
+    SELECT
+        A.MDULE_ID,
+        T.TBL_ID,
+        A.DATA_ACES_ID
+    FROM
+        dbo.SC_ACCESS A
+    INNER JOIN
+        dbo.SC_MDULE_TBL T ON UPPER(T.MDULE_ID) LIKE A.MDULE_ID
+    WHERE
+        A.SEL_FLAG = 1
+        AND T.SEL_FLAG = 1
+        AND A.USER_ID = UPPER(@USER) COLLATE DATABASE_DEFAULT
+);
+GO
+
+GRANT SELECT ON CF_AIPAL_SC_ACCESS TO SDA_ROLE
+GO
+GRANT SELECT ON CF_AIPAL_SC_ACCESS TO HR_ROLE
+GO

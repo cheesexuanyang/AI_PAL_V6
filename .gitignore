@@ -1,0 +1,82 @@
+# Private backup of MY work only (AI Pal: View Builder, Dashboard, Labelling, Training, ChatApp, tools).
+# The devs' framework is NOT included: it lives in the company's Azure DevOps and has keys typed into its code.
+# How it works: skip everything, then let back in only the folders listed with "!".
+
+# ---------- 1. skip everything at the top, let back in my folders ----------
+/*
+!/.gitignore
+!/.gitattributes
+!/_build_dashboard/
+!/_build_guide_vbdash/
+!/_tools/
+!/MecWise.Blazor_V6.8/
+
+# inside MecWise.Blazor_V6.8: only my folders
+/MecWise.Blazor_V6.8/*
+!/MecWise.Blazor_V6.8/BO_folder/
+!/MecWise.Blazor_V6.8/docs/
+!/MecWise.Blazor_V6.8/ml/
+!/MecWise.Blazor_V6.8/Server/
+!/MecWise.Blazor_V6.8/Client/
+
+# BO_folder: Inspection_BO has its own git (publish it on its own)
+/MecWise.Blazor_V6.8/BO_folder/Inspection_BO/
+
+# Server: only ChatApp inside the Services project
+/MecWise.Blazor_V6.8/Server/*
+!/MecWise.Blazor_V6.8/Server/MecWise.Blazor.Api.Services/
+/MecWise.Blazor_V6.8/Server/MecWise.Blazor.Api.Services/*
+!/MecWise.Blazor_V6.8/Server/MecWise.Blazor.Api.Services/ChatApp/
+
+# Client: the AI Pal chat project, plus my files in the web app
+/MecWise.Blazor_V6.8/Client/*
+!/MecWise.Blazor_V6.8/Client/MecWise.Blazor.ChatApp/
+!/MecWise.Blazor_V6.8/Client/MecWise.Blazor.WebAssembly/
+/MecWise.Blazor_V6.8/Client/MecWise.Blazor.WebAssembly/*
+!/MecWise.Blazor_V6.8/Client/MecWise.Blazor.WebAssembly/wwwroot/
+/MecWise.Blazor_V6.8/Client/MecWise.Blazor.WebAssembly/wwwroot/*
+!/MecWise.Blazor_V6.8/Client/MecWise.Blazor.WebAssembly/wwwroot/js/
+/MecWise.Blazor_V6.8/Client/MecWise.Blazor.WebAssembly/wwwroot/js/*
+!/MecWise.Blazor_V6.8/Client/MecWise.Blazor.WebAssembly/wwwroot/js/user-include/
+/MecWise.Blazor_V6.8/Client/MecWise.Blazor.WebAssembly/wwwroot/js/user-include/*
+!/MecWise.Blazor_V6.8/Client/MecWise.Blazor.WebAssembly/wwwroot/js/user-include/AGENTIC_AI_DETL_BLZ.js
+!/MecWise.Blazor_V6.8/Client/MecWise.Blazor.WebAssembly/wwwroot/js/user-include/viewdashboard-screen.js
+!/MecWise.Blazor_V6.8/Client/MecWise.Blazor.WebAssembly/wwwroot/lib/
+/MecWise.Blazor_V6.8/Client/MecWise.Blazor.WebAssembly/wwwroot/lib/*
+!/MecWise.Blazor_V6.8/Client/MecWise.Blazor.WebAssembly/wwwroot/lib/viewdashboard/
+!/MecWise.Blazor_V6.8/Client/MecWise.Blazor.WebAssembly/wwwroot/lib/form.io/
+/MecWise.Blazor_V6.8/Client/MecWise.Blazor.WebAssembly/wwwroot/lib/form.io/*
+!/MecWise.Blazor_V6.8/Client/MecWise.Blazor.WebAssembly/wwwroot/lib/form.io/formio.epf.components.js
+!/MecWise.Blazor_V6.8/Client/MecWise.Blazor.WebAssembly/wwwroot/lib/form.io/formio.epf.components.css
+
+# ---------- 2. MY files with keys typed into the code: left out until the keys move to the .env ----------
+/MecWise.Blazor_V6.8/Server/MecWise.Blazor.Api.Services/ChatApp/AIAdminConfigService.cs
+/MecWise.Blazor_V6.8/BO_folder/Labelling_BO/Mecwise.HR.Labelling/Mecwise.HR.Labelling.Jobs/TrainingCloud.cs
+/MecWise.Blazor_V6.8/BO_folder/Labelling_BO/Mecwise.HR.Labelling/Mecwise.HR.Labelling.Server/LABELLING_BLZ_CLOUD.cs
+
+# ---------- 3. never: keys, sign-ins, build output, big files ----------
+.env
+*.env
+.env.*
+*.pfx
+*.pem
+*.key
+*.publishsettings
+appsettings.*.json
+[Bb]in/
+[Oo]bj/
+node_modules/
+publish/
+.vs/
+*.user
+*.suo
+*.zip
+*.7z
+*.dll
+*.exe
+*.pdb
+*.nupkg
+*.pt
+*.onnx
+# generated preview pages of the user guide
+/_build_guide_vbdash/render/

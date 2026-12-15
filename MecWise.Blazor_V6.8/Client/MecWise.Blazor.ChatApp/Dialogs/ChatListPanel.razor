@@ -1,0 +1,115 @@
+﻿@using MecWise.Blazor.ChatApp.Dialogs.Models;
+@using Microsoft.Fast.Components.FluentUI;
+@using MecWise.Blazor.Entities;
+@using MecWise.Blazor.Entities.ChatApp;
+@implements IDialogContentComponent<ChatSelection>;
+
+<FluentDialogBody style="@($"display: flex; flex-direction: column; justify-content: flex-start; gap: 10px; height: 100%; font-size:{fontSize};")">
+    <div style="height: 2%;"></div>
+    <h3 style="text-align: center;">Chats</h3>
+
+    <ul class="chat-list">
+        @foreach(SV_OPENAI_CHAT_HIST chat in Content.ChatHistory)
+        {
+            <li class="chat-item @(chat.RUN_NO == Content.CurrentChat.RUN_NO ? "current-chat" : "")"
+                @onclick="() => setSelectedChat(chat)">
+                <div class="chat-info">
+                    <p class="chat-name">@chat.CHAT_TOPIC</p>
+                    <p class="chat-last-message">@chat.CHAT_DESC</p>
+                    <p class="chat-last-message-time">@chat.TIME_LOG</p>
+                    <FluentButton @onclick="() => setDeletedChat(chat)" class="delete-button" Appearance="Appearance.Stealth">
+                        <FluentIcon Icon=Icons.Filled.Size16.Delete Color="@Color.Accent" />
+                    </FluentButton>
+                </div> 
+            </li>
+        }
+    </ul>
+
+</FluentDialogBody>
+
+<style>
+    .chat-list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        background-color: #fff;
+        border-radius: 10px;
+        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+        gap: 50px;
+    }
+
+    .chat-item {
+        display: flex;
+        align-items: center;
+        border-bottom: 1px solid #eee;
+        cursor: pointer;
+        width: 100%;
+        box-sizing: border-box;
+        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+    }
+
+    .chat-item:hover {
+        background-color: #f0f0f0;
+    }
+
+    .chat-info {
+        flex-grow: 1;
+        min-width: 0;
+        padding: 15px;
+        position: relative; /* Enable positioning for the button */
+    }
+
+    .chat-name {
+        font-size: 16px;
+        font-weight: bold;
+        margin: 0;
+        color: #333;
+    }
+
+    .chat-last-message {
+        font-size: 14px;
+        color: #666;
+        margin: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .chat-last-message-time{
+        font-style: italic;
+    }
+
+    .delete-button {
+        position: absolute; /* Position the button inside chat-info */
+        padding: 5px;
+        right: 5px;
+        top: 10px;
+        background-color: transparent; /* Optional: adjust styles */
+    }
+
+    .current-chat {
+        background-color: #dff0ff; /* Light blue to indicate the current chat */
+        border-left: 5px solid #0078d4; /* Blue border for emphasis */
+    }
+
+</style>
+
+@code {
+    [Parameter]
+    public ChatSelection Content { get; set; } = default!;
+    [CascadingParameter]
+    public FluentDialog Dialog { get; set; } = default!;
+
+    private string fontSize = "1.25rem";
+    private async Task setSelectedChat(SV_OPENAI_CHAT_HIST chat)
+    {
+        Content.SelectedChatHistory = chat;
+        await Dialog.CancelAsync();
+    }
+
+    private async Task setDeletedChat(SV_OPENAI_CHAT_HIST chat)
+    {
+        Content.ToDeleteChatHistory = chat;
+        await Dialog.CancelAsync();
+    }
+}

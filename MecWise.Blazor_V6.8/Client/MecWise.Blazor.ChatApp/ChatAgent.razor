@@ -1,0 +1,3172 @@
+@page "/aichatagent"
+
+@using System
+@using System.Collections.Generic
+@using System.IO
+@using System.Linq
+@using System.Net.Http
+@using System.Threading
+@using System.Threading.Tasks
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.Fast.Components.FluentUI
+@using MecWise.Blazor.Components;
+@using MecWise.Blazor.Common;
+@using MecWise.Blazor.Entities.ChatApp;
+@using MecWise.Blazor.ChatApp.Dialogs;
+@using MecWise.Blazor.ChatApp.Dialogs.Models;
+@using Newtonsoft.Json.Linq;
+
+@inject IDialogService DialogService
+@inject AiChatUiService AiChatUiService
+@inject SessionState Session
+@inject NavigationManager NavigationManager
+@inject IJSRuntime JS
+@implements IDisposable
+
+<div style="margin: auto; width: 95%; height: 100%; padding-top: 10px; font-size: 1.05rem; display: flex; flex-direction: column; box-sizing: border-box;">
+
+    @* DialogService needs a provider in the render tree; the layout doesn't have one
+       (Chat.razor carries its own — line ~27), so the agent chat needs its own too,
+       or ShowPanelAsync renders nothing. *@
+    <FluentDialogProvider />
+
+    @* "–" beside the overlay's × while the agent works (26-Nov-2026): the chat shrinks into its tab at the bottom of the
+       screen and the agent keeps working; × then stops it. chat.js puts it right next to the × (placeMinimiseButton). *@
+    @if (ShowMinimise)
+    {
+        <div id="agentMinimiseBox" class="agent-min-box">
+            <button type="button" id="btnMinimiseChat"
+                    class="btn btn-light rounded-circle agent-min-btn"
+                    title="Minimise: the agent keeps working, and MecWise tells you when it's done"
+                    aria-label="Minimise: the agent keeps working"
+                    @onclick="MinimiseAsync"><span class="fa fa-minus"></span></button>
+        </div>
+    }
+
+    @* ---- Top controls: back + agent picker + New + more menu, all in one row.
+         Agent select sizing/ellipsis lives in ChatAgent.razor.css (#agentToolbar rules) ---- *@
+    <div id="agentToolbar" style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px; min-width: 0;">
+        <FluentButton @onclick="BackToChatbot" Appearance="Appearance.Outline" Title="Back to MecWise AI" style="flex-shrink: 0;">
+            <FluentIcon Icon=Icons.Filled.Size16.ArrowLeft Color="@Color.Accent" />
+        </FluentButton>
+
+        @if (agents.Count > 0)
+        {
+            <FluentSelect Id="agentChatSelect"
+                          TOption="AgentOption"
+                          Items="@agents"
+                          OptionValue="@(a => a.Key)"
+                          OptionText="@(a => a.Display)"
+                          SelectedOption="@selectedAgent"
+                          SelectedOptionChanged="OnAgentChanged"
+                          Title="Switch agent" />
+        }
+
+        <FluentButton @onclick="OpenChatHistory" Appearance="Appearance.Outline" Disabled="@(selectedAgent == null || loading)" Title="Chat history" style="flex-shrink: 0; margin-left: auto;">
+            <FluentIcon Icon=Icons.Filled.Size16.ChatMultiple Color="@Color.Accent" />
+            <b>Chat</b> 
+        </FluentButton>
+
+        <FluentButton @onclick="NewChat" Appearance="Appearance.Outline" Disabled="@(selectedAgent == null)" Title="New chat" style="flex-shrink: 0;">
+            <FluentIcon Icon=Icons.Filled.Size16.ChatAdd Color="@Color.Accent" />
+            <b>New</b>
+        </FluentButton>
+
+        <div style="position: relative; flex-shrink: 0;">
+            <FluentButton @onclick="ToggleMoreMenu" Appearance="Appearance.Outline" Title="More options">
+                <FluentIcon Icon=Icons.Filled.Size16.MoreVertical Color="@Color.Neutral" />
+            </FluentButton>
+
+            @if (moreMenuOpen)
+            {
+                @* Invisible backdrop: closes the menu when clicking anywhere outside *@
+                <div style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 14;" @onclick="CloseMoreMenu"></div>
+
+                <div style="position: absolute; top: 100%; right: 0; margin-top: 6px; z-index: 15; background: #ffffff; border: 1px solid #e0e0e0; border-radius: 10px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); min-width: 220px; padding: 10px;">
+                    <div style="font-size: 0.7rem; font-weight: bold; color: #999; letter-spacing: 0.5px; padding: 0 2px 6px 2px;">DISPLAY</div>
+
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 2px;">
+                        <span style="white-space: nowrap; font-size: 1rem;">Show Query</span>
+                        <FluentSwitch @bind-Value="showQuery" />
+                    </div>
+
+                    @* Whole-conversation export, as a fly-out submenu. Word/PDF/txt only — the Excel
+                       converter keeps just the <table> elements, so a whole chat would export as
+                       bare tables with every question and answer discarded. *@
+                    <div style="border-top: 1px solid #eee; margin-top: 10px; margin-bottom: 6px;"></div>
+
+                    <div style="position: relative;">
+                        <div @onclick="ToggleExportSubmenu"
+                             style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 2px; cursor: pointer; border-radius: 6px;"
+                             onmouseover="this.style.background='#f5f5f5';"
+                             onmouseout="this.style.background='transparent';">
+                            <span style="white-space: nowrap; font-size: 1rem;">Export conversation</span>
+                            @if (exportingFormat != 0)
+                            {
+                                <FluentProgressRing style="width: 16px; height: 16px;"></FluentProgressRing>
+                            }
+                            else
+                            {
+                                <FluentIcon Icon=Icons.Filled.Size16.ChevronRight Color="@Color.Neutral" />
+                            }
+                        </div>
+
+                        @* Flies out to the LEFT (right: 100%): the parent menu is already pinned to
+                           the right edge of the overlay, so a right-side flyout would run off it. *@
+                        @if (exportSubmenuOpen)
+                        {
+                            <div style="position: absolute; top: -6px; right: 100%; margin-right: 8px; z-index: 16; background: #ffffff; border: 1px solid #e0e0e0; border-radius: 10px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); min-width: 165px; padding: 6px;">
+                                <div @onclick="() => ExportConversation(1)"
+                                     style="display: flex; align-items: center; gap: 8px; padding: 8px; cursor: pointer; border-radius: 6px; white-space: nowrap;"
+                                     onmouseover="this.style.background='#f5f5f5';"
+                                     onmouseout="this.style.background='transparent';">
+                                    <FluentIcon Icon=Icons.Filled.Size16.DocumentText Color="@Color.Neutral" />
+                                    <span>Word</span>
+                                </div>
+                                <div @onclick="() => ExportConversation(2)"
+                                     style="display: flex; align-items: center; gap: 8px; padding: 8px; cursor: pointer; border-radius: 6px; white-space: nowrap;"
+                                     onmouseover="this.style.background='#f5f5f5';"
+                                     onmouseout="this.style.background='transparent';">
+                                    <FluentIcon Icon=Icons.Filled.Size16.DocumentPdf Color="@Color.Neutral" />
+                                    <span>PDF</span>
+                                </div>
+                                <div @onclick="() => ExportConversation(4)"
+                                     style="display: flex; align-items: center; gap: 8px; padding: 8px; cursor: pointer; border-radius: 6px; white-space: nowrap;"
+                                     onmouseover="this.style.background='#f5f5f5';"
+                                     onmouseout="this.style.background='transparent';">
+                                    <FluentIcon Icon=Icons.Filled.Size16.Document Color="@Color.Neutral" />
+                                    <span>Plain text</span>
+                                </div>
+                            </div>
+                        }
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(exportNotice))
+                    {
+                        <div style="color: #b00; font-size: 0.8rem; padding: 6px 2px 0 2px;">@exportNotice</div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <p style="color: #b00;">@errorMessage</p>
+    }
+
+    @* ---- Full-size image viewer. Click the backdrop (or the picture) to close. ----
+         Rendered from the same base64 the thumbnail uses, so opening it costs no fetch.
+         Deliberately an in-page overlay rather than a new tab: File/GetUploadFile sends
+         Content-Disposition: attachment, so a tab would download the file instead of showing it. *@
+    @if (fullSizeImage != null)
+    {
+        <div @onclick="CloseFullSizeImage"
+             style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 100;
+                    background: rgba(0,0,0,0.8); display: flex; flex-direction: column;
+                    align-items: center; justify-content: center; cursor: zoom-out; padding: 20px;">
+            <img src="data:image/jpg;base64,@fullSizeImage.Base64Data" alt="@fullSizeImage.FileName"
+                 style="max-width: 95%; max-height: 85%; object-fit: contain; box-shadow: 0 4px 24px rgba(0,0,0,0.5);" />
+            <div style="color: #fff; margin-top: 12px; font-size: 0.9rem; text-align: center;">
+                @fullSizeImage.FileName
+                <div style="color: #bbb; font-size: 0.8rem; margin-top: 4px;">Click anywhere to close</div>
+            </div>
+        </div>
+    }
+
+    @* ---- Chat box ---- *@
+    @* flex: 1 + min-height: 0 lets the chat card absorb all leftover overlay height
+       (and shrink properly when the overlay is small) instead of a fixed 55vh. *@
+    <FluentCard Width="100%" style="flex: 1 1 0; min-height: 0; height: auto; overflow: hidden; position: relative; margin-top: 6px;">
+        <div id="agent-chatbox" style="padding: 10px; height: 100%; overflow-y: auto; display: flex; flex-direction: column;">
+
+            <div style="text-align: center; position: sticky; top: -10px; background: white; z-index: 1; padding-bottom: 6px;">
+                <h4 style="font-weight: bold; margin: 0;">@displayName</h4>
+                @if (!string.IsNullOrEmpty(agentDesc))
+                {
+                    <h5 title="@agentDesc"
+                        style="font-style: italic; font-weight: normal; margin: 2px 0; color: #555; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-overflow: ellipsis;">@agentDesc</h5>
+                }
+                @if (!loading && !string.IsNullOrEmpty(modelId))
+                {
+                    <span style="font-size: 0.75rem; color: #999;">model: @modelId · @sources.Count source(s)</span>
+                }
+            </div>
+
+            @* The agent answered a request from another conversation while this one was shown (26-Nov-2026). *@
+            @{ AgentActivity otherChat = OtherChatActivity; }
+            @if (otherChat != null)
+            {
+                <div class="agent-other-done" role="status">
+                    @if (otherChat.State == AgentActivityState.NeedsYou)
+                    {
+                        <span class="agent-needs-dot" aria-hidden="true"></span>
+                    }
+                    else
+                    {
+                        <span class="agent-other-tick" aria-hidden="true">@CheckIcon</span>
+                    }
+                    <span class="agent-other-text">@(otherChat.AgentName + (otherChat.State == AgentActivityState.NeedsYou ? " needs your answer in your other chat." : " finished your other request."))</span>
+                    <button type="button" class="agent-other-btn" @onclick="ShowOtherChatAsync">Show it</button>
+                    <button type="button" class="agent-other-x" aria-label="Dismiss" title="Dismiss" @onclick="() => AgentDockState.Set(null)">
+                        <FluentIcon Icon=Icons.Filled.Size16.Dismiss Color="@Color.Neutral" />
+                    </button>
+                </div>
+            }
+
+            @if (loading)
+            {
+                <p>Loading…</p>
+            }
+            else if (currentChatMessages.Count == 0)
+            {
+                <p>No messages yet.</p>
+            }
+            else
+            {
+                @foreach (var message in currentChatMessages)
+                {
+                    @* data-aipal-line: which stored message a report card is in (chat.js "Edit or ask on the picture") *@
+                    <div class="agent-msg" style="@(BubbleStyle(message))" data-aipal-line="@message.LINE_NO.ToString(System.Globalization.CultureInfo.InvariantCulture)">
+                        @if (thoughtNotes.TryGetValue(NoteKey(message), out string thought))
+                        {
+                            <div class="agent-thought">@CheckIcon<span>@thought</span></div>
+                        }
+                        @if (message.Documents != null && message.Documents.Count > 0)
+                        {
+                            @foreach (FileSearchInfo document in message.Documents)
+                            {
+                                @if ((document.FileType ?? string.Empty).Contains("image"))
+                                {
+                                    @* Click to see it full size — the picture is already here, so
+                                       the overlay costs nothing but a bigger img tag. *@
+                                    <img src="data:image/jpg;base64,@document.Base64Data" alt="@document.FileName"
+                                         title="Click to enlarge" width="100"
+                                         style="padding-bottom: 5px; cursor: zoom-in;"
+                                         @onclick="@(() => ShowFullSizeImage(document))" />
+                                    <br>
+                                }
+                                else
+                                {
+                                    <div style="background: #ffffff; color: #000000; padding: 8px 10px; border-radius: 5px; margin-bottom: 5px; max-width: 100%;">
+                                        <div style="text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">
+                                            <FluentIcon Icon=Icons.Filled.Size16.Document Color="@Color.Neutral" />
+                                            @document.FileName
+                                        </div>
+                                    </div>
+                                }
+                            }
+                        }
+                        @if (message.MESG_ROLE == "Staff")
+                        {
+                            <div style="font-size: 0.75rem; color: #6D3E82; font-weight: 600; margin-bottom: 4px;">@StaffLabel(message)</div>
+                        }
+                        <div style="margin: 0; text-align: left;">@(new MarkupString(message.MESG_CONT))</div>
+
+                        @* Copy the reply as plain text, or download it as Word / PDF / Excel —
+                           the same download options the normal chatbot offers (Chat.razor). *@
+                        @if (message.MESG_ROLE.Contains("Assistant"))
+                        {
+                            <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start;">
+                                <div style="display: flex; gap: 8px; align-items: center;">
+                                    @if (copiedLineNo == message.LINE_NO)
+                                    {
+                                        <FluentButton Title="Copied" Appearance="Appearance.Outline">
+                                            <FluentIcon Icon=Icons.Filled.Size16.Checkmark Color="@Color.Success" />
+                                        </FluentButton>
+                                    }
+                                    else
+                                    {
+                                        <FluentButton Title="Copy message" @onclick="() => CopyMessage(message)">
+                                            <FluentIcon Icon=Icons.Regular.Size16.Copy Color="@Color.Neutral" />
+                                        </FluentButton>
+                                    }
+
+                                    <FluentButton @onclick="() => ToggleDownloadOptions(message.LINE_NO)"
+                                                  IconEnd="@(new Icons.Regular.Size16.ArrowDownload())"
+                                                  Title="Download options" />
+                                </div>
+
+                                @if (downloadOptionsVisibleFor == message.LINE_NO.ToString())
+                                {
+                                    @* flex-wrap: the labels make this row much wider than the icons did,
+                                       and the bubble is capped at 80% of a resizable overlay. *@
+                                    <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                                        <FluentButton Title="Download Word document" Appearance="Appearance.Outline"
+                                                      Disabled="@(downloadingFormat != 0)"
+                                                      @onclick="() => GenerateAndDownload(1, message.MESG_CONT)">
+                                            <FluentIcon Icon=Icons.Filled.Size16.DocumentText />
+                                            <span style="margin-left: 6px;">Word</span>
+                                        </FluentButton>
+                                        <FluentButton Title="Download PDF document" Appearance="Appearance.Outline"
+                                                      Disabled="@(downloadingFormat != 0)"
+                                                      @onclick="() => GenerateAndDownload(2, message.MESG_CONT)">
+                                            <FluentIcon Icon=Icons.Filled.Size16.DocumentPdf />
+                                            <span style="margin-left: 6px;">PDF</span>
+                                        </FluentButton>
+                                        @* Excel only when there's actually a table to export — see HasTable. *@
+                                        @if (HasTable(message.MESG_CONT))
+                                        {
+                                            <FluentButton Title="Download Excel document" Appearance="Appearance.Outline"
+                                                          Disabled="@(downloadingFormat != 0)"
+                                                          @onclick="() => GenerateAndDownload(3, message.MESG_CONT)">
+                                                <FluentIcon Icon=Icons.Filled.Size16.Table />
+                                                <span style="margin-left: 6px;">Excel</span>
+                                            </FluentButton>
+                                        }
+                                        @* A reply with redesigned reports: their .repx files - one as it is, several as one zip. *@
+                                        @{ int reportFiles = ReportFileCount(message.MESG_CONT); }
+                                        @if (reportFiles > 0)
+                                        {
+                                            <FluentButton Title="@(reportFiles == 1 ? "Download the report" : "Download all the reports as one zip")" Appearance="Appearance.Outline"
+                                                          Disabled="@(downloadingFormat != 0)"
+                                                          @onclick="() => DownloadReports(message)">
+                                                @if (reportFiles == 1)
+                                                {
+                                                    <FluentIcon Icon=Icons.Filled.Size16.DocumentArrowDown />
+                                                }
+                                                else
+                                                {
+                                                    <FluentIcon Icon=Icons.Filled.Size16.FolderZip />
+                                                }
+                                                <span style="margin-left: 6px;">@(reportFiles == 1 ? "Report (.repx)" : "Reports (.zip)")</span>
+                                            </FluentButton>
+                                        }
+                                        @if (downloadingFormat != 0)
+                                        {
+                                            <FluentProgressRing style="width: 20px; height: 20px;"></FluentProgressRing>
+                                        }
+                                    </div>
+
+                                    @if (!string.IsNullOrEmpty(downloadNotice))
+                                    {
+                                        <div style="color: #b00; font-size: 0.85rem;">@downloadNotice</div>
+                                    }
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            }
+
+            @* ---- The reply being written ----
+               Until the first words arrive, a status line says what the agent is busy with
+               ("Crunching the numbers…", see StatusPhrases); then the answer types itself out under
+               a "Thought for 6s" note. Only while waiting: the finished reply is saved and drawn as
+               a normal message above. *@
+            @if (waitingResponse && RunHere)
+            {
+                <div class="agent-msg" style="@(BubbleStyle("Assistant"))">
+                    @if (string.IsNullOrEmpty(liveText))
+                    {
+                        @LiveStatus
+                    }
+                    else
+                    {
+                        <div class="agent-thought">@CheckIcon<span>@liveThought</span></div>
+                        <div style="margin: 0; text-align: left;">@(new MarkupString(LiveAnswerHtml() + (liveToolRunning ? string.Empty : CaretHtml)))</div>
+                        @* A tool can start after the first words ("let me check…"): say so under them. *@
+                        @if (liveToolRunning)
+                        {
+                            @LiveStatus
+                        }
+                    }
+                </div>
+            }
+            else if (BusyElsewhere && ShowsActivityChat(AgentDockState.Current))
+            {
+                @* The request is still on the way, sent by an agent chat that was swapped out meanwhile: its status line
+                   here; the answer appears when it lands (26-Nov-2026). *@
+                <div class="agent-msg" style="@(BubbleStyle("Assistant"))">
+                    <div class="agent-status">
+                        <span class="agent-status-icon agent-status-@AgentDockState.Current.Kind">@StatusIcon(AgentDockState.Current.Kind)</span>
+                        <span class="agent-status-text">@(string.IsNullOrEmpty(AgentDockState.Current.Phrase) ? "Working on it…" : AgentDockState.Current.Phrase)</span>
+                    </div>
+                </div>
+            }
+        </div>
+    </FluentCard>
+
+    @* ---- Human handoff banner ---- *@
+    @* Pinned between the transcript and the composer while an HR colleague has the conversation. *@
+    @if (handedOff)
+    {
+        <div style="margin-top: 8px; padding: 8px 12px; border-radius: 8px; background: #f4dff7; color: #6D3E82; font-size: 0.95rem; line-height: 1.4;">
+            @HandoffBannerText
+        </div>
+    }
+
+    @* ---- Suggested replies ---- *@
+    @* Choices offered by the newest reply (see CurrentOptionSet), pinned between the transcript and
+       the composer rather than sitting inside the scrolling transcript — so they stay reachable
+       however far the user has scrolled back, and they read as "what you can say next" instead of
+       as part of the conversation. Because the card sits away from the reply that asked, it carries
+       its own heading: the model's short restatement of the question.
+
+       Clicking a row goes through the normal SendMessage path, so history and persistence are
+       unchanged, and the card clears itself — the newest message becomes the user's, so
+       CurrentOptionSet stops matching. Typing instead always stays available, and the X dismisses
+       the card outright: these are a shortcut, never a gate.
+
+       Plain buttons + the scoped stylesheet rather than FluentButton: a full-width row with a
+       leading ordinal badge isn't a shape FluentButton offers, and the hover states belong in CSS
+       (ChatAgent.razor.css, .agent-option*). *@
+    @{
+        var optionSet = CurrentOptionSet();
+    }
+    @if (optionSet.Options.Count > 0)
+    {
+        <div class="agent-options">
+            <div class="agent-options-head">
+                <span>@optionSet.Title</span>
+                <button type="button" class="agent-options-close" title="Dismiss these choices"
+                        @onclick="@(() => DismissOptions(optionSet.Key))">
+                    <FluentIcon Icon=Icons.Filled.Size16.Dismiss Color="@Color.Neutral" />
+                </button>
+            </div>
+
+            @for (int i = 0; i < optionSet.Options.Count; i++)
+            {
+                string label = optionSet.Options[i];
+                <button type="button" class="agent-option"
+                        disabled="@(selectedAgent == null || waitingResponse || AgentDockState.Busy)"
+                        @onclick="@(async () => await SendMessage(label))">
+                    <span class="agent-option-num">@(i + 1)</span>
+                    <span class="agent-option-text">@label</span>
+                </button>
+            }
+        </div>
+    }
+
+    @* ---- Input ---- *@
+    @* fluent-card defaults to 100% of its parent's height; the flex row + explicit
+       height keep it hugging the textarea instead of filling the rest of the overlay. *@
+    @* The input container doubles as the drag-and-drop target (chat.js initAgentDropZone):
+       dragging a file over it shows the "drop here" cover below; dropping feeds the same
+       FluentInputFile pipeline as the upload button. position:relative anchors the cover. *@
+    <div id="agentInputDropArea" style="display: flex; flex-direction: row; align-items: center; position: relative;">
+        @* Drop cover: shown by chat.js while a file is dragged over the container. top:6px matches
+           the card's margin-top. pointer-events:none so drag/drop events reach the container.
+           The border is an SVG rect with an animated dash offset ("marching ants"). *@
+        <div id="agentInputDropCover"
+             style="display: none; position: absolute; top: 6px; left: 0; right: 0; bottom: 0; z-index: 5; background: rgba(240, 244, 255, 0.92); border-radius: 8px; box-sizing: border-box; align-items: center; justify-content: center; pointer-events: none;">
+            <svg aria-hidden="true" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 8px;">
+                <rect style="x: 2px; y: 2px; width: calc(100% - 4px); height: calc(100% - 4px); rx: 7px; fill: none; stroke: #3965e9; stroke-width: 3px; stroke-dasharray: 10 6; animation: agentAntsMarch 0.5s linear infinite;" />
+            </svg>
+            <span style="color: #3965e9; font-weight: 600; font-size: 1.1rem; position: relative;">@(MaxFilesPerMessage > 1 ? "Drop your files here" : "Drop your document here")</span>
+        </div>
+        <style>
+            @@keyframes agentAntsMarch {
+                to { stroke-dashoffset: -16; }
+            }
+        </style>
+    <FluentCard Width="100%" style="margin-top: 6px; height: fit-content;">
+        @* Hidden uploader; opened by the upload button below (AnchorId). One document per message
+           (the OCR flow reads a single file, so the newest pick replaces the previous) - except on an
+           agent with a Report Design row, which takes up to 10 files a message: reports to restyle
+           and a PDF or picture of a design to copy (see MaxFilesPerMessage). *@
+        <FluentInputFile Id="agentFileUploader"
+                         DragDropZoneVisible="false"
+                         Mode="InputFileMode.SaveToTemporaryFolder"
+                         Multiple="@(MaxFilesPerMessage > 1)"
+                         MaximumFileCount="@(MaxFilesPerMessage > 1 ? 50 : 1)"
+                         AnchorId="AgentUploadButton"
+                         MaximumFileSize="@(MaxUploadMb * 1024 * 1024)"
+                         Accept="@UploadAcceptString"
+                         OnCompleted="@OnFileUploadCompleted" />
+
+        @if (!string.IsNullOrEmpty(uploadNotice))
+        {
+            <div style="color: #b00; font-size: 0.85rem; padding: 6px 10px 0 10px;">@uploadNotice</div>
+        }
+
+        @if (pendingFiles.Count > 0)
+        {
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 10px 0 10px;">
+                @foreach (FluentInputFileEventArgs file in pendingFiles.ToList())
+                {
+                    <div style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid #e0e0e0; border-radius: 6px; background: #fafafa; max-width: 100%;">
+                        <FluentIcon Icon=Icons.Filled.Size16.Document Color="@Color.Neutral" />
+                        <span style="text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-size: 0.9rem;">@file.Name</span>
+                        <button style="background: none; border: none; cursor: pointer; padding: 0; display: flex;" title="Remove file" @onclick="() => RemovePendingFile(file)">
+                            <FluentIcon Icon=Icons.Filled.Size16.Dismiss Color="@Color.Error" />
+                        </button>
+                    </div>
+                }
+                @if (MaxFilesPerMessage > 1)
+                {
+                    <span style="font-size: 0.8rem; color: #777;">@pendingFiles.Count of @MaxFilesPerMessage files</span>
+                }
+            </div>
+        }
+
+        @* One request at a time (26-Nov-2026): the agent is still answering in another conversation. *@
+        @if (WorkingActivity != null && !WorkingHere)
+        {
+            <div class="agent-busy-note" role="status">
+                <span class="agent-busy-spin" aria-hidden="true"></span>
+                <span class="agent-busy-text">@WorkingActivity.AgentName is still working on your other request. One request at a time: you can send this when it's done.</span>
+                <button type="button" class="agent-busy-btn" @onclick="ShowRunChatAsync">Show it</button>
+            </div>
+        }
+
+        <div style="display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 10px;">
+            <FluentTextArea @bind-Value="userInput"
+                            Id="agentUserInput"
+                            Rows="4"
+                            Placeholder="@(handedOff ? "Message your HR colleague" : "Message the agent")"
+                            style="flex: 1; width: 100%; font-size: 1.05rem; --type-ramp-base-font-size: 1.05rem; --type-ramp-base-line-height: 1.5;"
+                            @oninput="OnUserInputChanged"
+                            @onkeydown="OnKeyDown" />
+            <div style="display: flex; flex-direction: column; align-items: center; gap: 5px;">
+                @* Plain button (not FluentButton): FluentInputFile's AnchorId needs a stable DOM id. *@
+                <button id="AgentUploadButton"
+                        disabled="@(waitingResponse || AgentDockState.Busy)"
+                        title="@(MaxFilesPerMessage > 1 ? "Attach up to 10 files: reports (.repx), and a PDF or picture of a design to copy" : "Attach a document (image, PDF, Word, Excel or CSV)")"
+                        style="background: none; border: 1px solid #d0d0d0; border-radius: 6px; cursor: pointer; padding: 8px; display: flex; align-items: center;"
+                        onmouseover="this.style.background='#f0f0f0';"
+                        onmouseout="this.style.background='none';">
+                    <FluentIcon Icon=Icons.Filled.Size16.ArrowUpload Color="@Color.Neutral" />
+                </button>
+                @if (WorkingHere)
+                {
+                    @* While the agent is answering, the send button becomes a stop button:
+                       cancelling aborts the HTTP call client-side, so no reply is appended or saved. *@
+                    <FluentButton Appearance="Appearance.Accent" Title="Stop response" @onclick="StopAny">
+                        <FluentIcon Icon=Icons.Filled.Size16.RecordStop Color="@Color.Neutral" />
+                    </FluentButton>
+                }
+                else
+                {
+                    <FluentButton Appearance="Appearance.Accent" @onclick="async () => await SendMessage()" Disabled="@(selectedAgent == null || waitingResponse || AgentDockState.Busy)"
+                                  Title="@(waitingResponse || AgentDockState.Busy ? "One request at a time: wait for the other request to finish" : "Send")">
+                        <FluentIcon Icon=Icons.Filled.Size16.Send Color="@Color.Neutral" />
+                    </FluentButton>
+                }
+            </div>
+        </div>
+    </FluentCard>
+    </div>
+</div>
+
+@code {
+    // Phase 3b: chat box for an agent.
+    // - Agent dropdown (pre-selected from the launch button, switchable).
+    // - New conversation + Show Query toggle.
+    // - Conversations persist in the existing SV_OPENAI_CHAT_HIST / _DETL tables,
+    //   tagged with the agent's key in REF_* (CHAT_BOT_VER = "doc dept run").
+    // - Replies currently come from the Agent/GetAgentResponse placeholder (Phase 4 makes them real).
+
+    private bool loading = true;
+    private string errorMessage;
+    private bool waitingResponse = false;
+    // Lets the stop button abort the in-flight Agent/GetAgentResponse call. SessionState
+    // swallows the cancellation and returns null, so IsCancellationRequested is how
+    // SendMessage tells "stopped by user" apart from an empty/failed response.
+    private CancellationTokenSource sendCts;
+    private bool showQuery = true;
+    private string userInput = string.Empty;
+    private bool ignoreNextInputChange;
+    private IJSObjectReference ChatJS;
+
+    // ---- document upload (feeds the form-action OCR extraction) ----
+    // Types limited to what OCRService can read: images, PDF, Word, Excel, CSV.
+    private const int MaxUploadMb = 10;
+    // The files of one message travel together, and the API takes at most 15 MB a request (Web.config); a file
+    // grows by a third on the way (base64). 10 MB of files leaves room for the rest of the request.
+    private const int MaxMessageUploadMb = 10;
+    // .repx = a DevExpress report layout, for agents with a Report Design row (the server routes it there).
+    private static readonly string[] UploadExtensions = { ".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".csv", ".repx" };
+    private string UploadAcceptString => string.Join(",", UploadExtensions);
+    private readonly List<FluentInputFileEventArgs> pendingFiles = new List<FluentInputFileEventArgs>();
+    private string uploadNotice;
+
+    // A Report Design agent takes up to 10 files a message (reports, and a design to copy); every other agent
+    // keeps one document a message. Other agents get more later (parked 2-Nov-2026).
+    private bool IsReportAgent => sources.Any(s => string.Equals(s.Type, "REPORT", StringComparison.OrdinalIgnoreCase));
+    // The picker itself allows more (MaximumFileCount 50): OnFileUploadCompleted keeps the first ones up to this
+    // limit and says which were left out, instead of the picker refusing the whole selection.
+    private int MaxFilesPerMessage => IsReportAgent ? 10 : 1;
+
+    private List<AgentOption> agents = new List<AgentOption>();
+    private AgentOption selectedAgent;
+
+    private string compCode, docType, deptCode, runNo;       // currently selected agent key
+    private string displayName, agentDesc, modelId;
+    private List<SourceRow> sources = new List<SourceRow>();
+
+    // conversation state (reusing the chatbot's history tables)
+    private List<SV_OPENAI_CHAT_HIST> userChatHistory = new List<SV_OPENAI_CHAT_HIST>();
+    private SV_OPENAI_CHAT_HIST currentChat;
+    private List<SV_OPENAI_CHAT_HIST_DETL> currentChatMessages = new List<SV_OPENAI_CHAT_HIST_DETL>();
+
+    // ---- human handoff ----
+    // While an HR colleague has this conversation the server stays silent (AgentService rule 1)
+    // and this window polls Agent/GetHandoffUpdate for the colleague's replies instead of waiting
+    // for AI answers. Staff replies are "Staff" rows in the same conversation table.
+    private bool handedOff;
+    private string handoffStatus = string.Empty;        // WAIT / TAKEN
+    private string handoffStaffName = string.Empty;     // who took it, once known
+    private readonly Dictionary<decimal, string> staffNames = new Dictionary<decimal, string>();   // LINE_NO -> display name
+    private CancellationTokenSource handoffPollCts;
+    private const int HandoffPollSeconds = 4;
+
+    // The image currently shown full size, or null when the viewer is closed.
+    private FileSearchInfo fullSizeImage;
+
+    private void ShowFullSizeImage(FileSearchInfo document)
+    {
+        if (!string.IsNullOrEmpty(document?.Base64Data)) fullSizeImage = document;
+    }
+
+    private void CloseFullSizeImage() => fullSizeImage = null;
+
+    private class AgentOption
+    {
+        public string Comp { get; set; }
+        public string Doc { get; set; }
+        public string Dept { get; set; }
+        public string Run { get; set; }
+        public string Name { get; set; }
+
+        public string Key => $"{Comp}|{Doc}|{Dept}|{Run}";
+        public string Display => string.IsNullOrWhiteSpace(Name) ? $"Agent {Run}" : Name;
+    }
+
+    private class SourceRow
+    {
+        public string Type { get; set; }
+        public string Ref { get; set; }
+        public string Desc { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // The agent's tab (AgentDockState) hears about the overlay opening and closing first, so a minimised chat is known
+        // to be back before this chat reacts.
+        AgentDockState.Bind(AiChatUiService, NavigationManager, JS);
+        AiChatUiService.OnChange += HandleUiChange;
+        AgentDockState.Changed += HandleDockChange;
+        AgentDockState.Restored += HandleRestored;
+        AgentDockState.StopRequested += StopFromDock;
+        RememberUiState();
+        ChatJS = await JS.InvokeAsync<IJSObjectReference>("import",
+                "./_content/MecWise.Blazor.ChatApp/js/chat.js");
+        try
+        {
+            agentChatRef = DotNetObjectReference.Create(this);
+            await ChatJS.InvokeVoidAsync("setAgentChat", agentChatRef);
+        }
+        catch { /* stale cached chat.js: Save as house style says so when pressed */ }
+        await InitAsync();
+    }
+
+    private bool dropZoneWired;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Wire the drag-and-drop target. Runs after render because the element must exist in
+        // the DOM. NOT gated on firstRender: at first render the chat.js import may still be
+        // in flight (ChatJS null), so keep retrying on subsequent renders until it succeeds.
+        // chat.js returns true once wired (and guards itself against double-wiring).
+        if (!dropZoneWired && ChatJS != null)
+        {
+            try
+            {
+                dropZoneWired = await ChatJS.InvokeAsync<bool>("initAgentDropZone", "agentInputDropArea");
+            }
+            catch { /* stale cached chat.js -> button upload still works */ }
+        }
+
+        // The agent's tab (26-Nov-2026): whose it is (it comes back where this user left it) and its stylesheet, once;
+        // then "–" beside the overlay's × while the agent works (and the × says it stops the agent).
+        if (ChatJS != null)
+        {
+            try
+            {
+                if (!dockReady)
+                {
+                    dockReady = true;
+                    await ChatJS.InvokeVoidAsync("dockInit", (Session.CompCode ?? string.Empty) + "|" + (Session.UserID ?? string.Empty));
+                }
+                bool minimiseShown = ShowMinimise;
+                if (minimiseShown || minimisePlaced)
+                {
+                    minimisePlaced = minimiseShown;
+                    await ChatJS.InvokeVoidAsync("placeMinimiseButton", minimiseShown);
+                }
+            }
+            catch { /* stale cached chat.js: no tab, the chat works as before */ }
+        }
+    }
+
+    private bool dockReady;
+    private bool minimisePlaced;
+
+    // The overlay showed this agent chat (open, in agent mode, not minimised) when this chat last looked.
+    private bool uiShown;
+
+    private void RememberUiState()
+    {
+        uiShown = ChatShown;
+    }
+
+    private void HandleUiChange()
+    {
+        bool wasShown = uiShown;
+        RememberUiState();
+
+        // × while the agent works stops it (the user's choice, 26-Nov-2026). "–" (minimise) and opening AI Pal's own chat
+        // over it don't: the agent keeps working, as its tab at the bottom of the screen.
+        if (wasShown && !AiChatUiService.IsOpen && (waitingResponse || BusyElsewhere))
+        {
+            StopAny();
+        }
+
+        // Only re-init when the overlay is (re)opened in agent mode — switching back to the
+        // normal chatbot also fires OnChange, but this component is about to be swapped out.
+        if (!uiShown)
+        {
+            return;
+        }
+        _ = InitAsync();
+    }
+
+    // The tab's state changed: minimised or back, a status line, or a request finished - perhaps by an agent chat that was
+    // swapped out meanwhile (AI Pal's own chat opened over it): this one then picks the answer up if it shows that
+    // conversation.
+    private void HandleDockChange()
+    {
+        RememberUiState();
+        AgentActivity a = AgentDockState.Current;
+        if (a != null && run == null && !disposed && ChatShown && ShowsActivityChat(a)
+            && (a.State == AgentActivityState.Done || a.State == AgentActivityState.NeedsYou))
+        {
+            _ = InvokeAsync(() => ReloadShownChatAsync());
+            return;
+        }
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task ReloadShownChatAsync()
+    {
+        if (currentChat == null)
+        {
+            return;
+        }
+        currentChat.DETAILS = await GetChatHistDetl(currentChat.RUN_NO);
+        currentChatMessages = currentChat.DETAILS ?? new List<SV_OPENAI_CHAT_HIST_DETL>();
+        NoteChatShown();
+        StateHasChanged();
+        await ScrollChatToBottom();
+    }
+
+    // Brought back from the tab (or a card): the chat as it was, on the request's conversation.
+    private void HandleRestored()
+    {
+        RememberUiState();
+        _ = InvokeAsync(ShowFromTabAsync);
+    }
+
+    // Swap the overlay back to the normal chatbot (no-arg Open respects the full/light config,
+    // same as the floating chat button).
+    private void BackToChatbot()
+    {
+        AiChatUiService.Open();
+    }
+
+    // More (⋮) toolbar menu
+    private bool moreMenuOpen = false;
+
+    private bool exportSubmenuOpen = false;
+
+    private void ToggleMoreMenu()
+    {
+        moreMenuOpen = !moreMenuOpen;
+        exportSubmenuOpen = false;   // never reopen the menu with the flyout still hanging out
+    }
+
+    private void CloseMoreMenu()
+    {
+        moreMenuOpen = false;
+        exportSubmenuOpen = false;
+    }
+
+    private void ToggleExportSubmenu()
+    {
+        exportNotice = null;
+        exportSubmenuOpen = !exportSubmenuOpen;
+    }
+
+    private async Task InitAsync()
+    {
+        loading = true;
+        errorMessage = null;
+        await InvokeAsync(StateHasChanged);
+
+        // 1) Load the list of agents for this company.
+        try
+        {
+            JArray arr = await Session.GetJsonAsync<JArray>($"Agent/GetAllAgents/{Uri.EscapeDataString(Session.CompCode)}");
+            agents = new List<AgentOption>();
+            if (arr != null)
+            {
+                foreach (var a in arr)
+                {
+                    agents.Add(new AgentOption
+                    {
+                        Comp = a["COMP_CODE"]?.ToString(),
+                        Doc = a["DOC_TYPE"]?.ToString(),
+                        Dept = a["DEPT_CODE"]?.ToString(),
+                        Run = a["RUN_NO"]?.ToString(),
+                        Name = a["AGT_NAME"]?.ToString()
+                    });
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Error loading agent list: " + ex.Message;
+            loading = false;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        // 2) Pre-select the agent the chat was launched for, else the first one - and the conversation, when the launch
+        //    names one ("|Chat:<run>": the Adhoc Query lightbulb's popup going back to the chat its report is in).
+        AgentOption initial = null;
+        string launch = TakeChatRun(AiChatUiService.Parameter, out requestedChatRun);
+        if (TryParseAgentId(launch, out var c, out var d, out var dp, out var r))
+        {
+            string key = $"{c}|{d}|{dp}|{r}";
+            initial = agents.FirstOrDefault(x => x.Key == key);
+            if (initial == null)
+            {
+                initial = new AgentOption { Comp = c, Doc = d, Dept = dp, Run = r };
+                agents.Insert(0, initial);
+            }
+        }
+        if (initial == null)
+        {
+            initial = agents.FirstOrDefault();
+        }
+
+        selectedAgent = initial;
+
+        if (selectedAgent == null)
+        {
+            errorMessage = "No agents available.";
+            loading = false;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        await LoadAgentAsync(selectedAgent);
+    }
+
+    private async Task OnAgentChanged(AgentOption a)
+    {
+        selectedAgent = a;
+        await LoadAgentAsync(a);
+    }
+
+    // Loads the agent's config AND its conversations.
+    private async Task LoadAgentAsync(AgentOption a)
+    {
+        loading = true;
+        errorMessage = null;
+        compCode = a.Comp; docType = a.Doc; deptCode = a.Dept; runNo = a.Run;
+        currentChat = null;
+        currentChatMessages = new List<SV_OPENAI_CHAT_HIST_DETL>();
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            string url = $"Agent/GetAgent/{Uri.EscapeDataString(a.Comp)}/{Uri.EscapeDataString(a.Doc)}/{Uri.EscapeDataString(a.Dept)}/{Uri.EscapeDataString(a.Run)}/true";
+            JObject agent = await Session.GetJsonAsync<JObject>(url);
+
+            if (agent == null || agent["RUN_NO"] == null)
+            {
+                errorMessage = $"Agent {a.Comp}/{a.Doc}/{a.Dept}/{a.Run} was not found.";
+                loading = false;
+                await InvokeAsync(StateHasChanged);
+                return;
+            }
+
+            displayName = agent["AGT_NAME"]?.ToString();
+            if (string.IsNullOrWhiteSpace(displayName))
+            {
+                displayName = $"Agent {a.Run}";
+            }
+            agentDesc = agent["AGT_DESC"]?.ToString();
+            modelId = agent["MODEL_ID"]?.ToString();
+
+            sources = new List<SourceRow>();
+            if (agent["DETAILS"] is JArray details)
+            {
+                foreach (var d in details)
+                {
+                    sources.Add(new SourceRow
+                    {
+                        Type = d["SRC_TYPE"]?.ToString(),
+                        Ref = d["SRC_REF"]?.ToString(),
+                        Desc = d["SRC_DESC"]?.ToString()
+                    });
+                }
+            }
+
+            await LoadConversationsAsync();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Error loading agent: " + ex.Message;
+        }
+
+        loading = false;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadConversationsAsync()
+    {
+        userChatHistory = await GetAllChatHist();
+        userChatHistory = userChatHistory
+            .OrderByDescending(c => long.TryParse(c.RUN_NO, out var n) ? n : long.MinValue)
+            .ToList();
+
+        if (userChatHistory.Count == 0)
+        {
+            userChatHistory.Add(await CreateNewChat());
+        }
+
+        // the conversation the launch asked for (once: picking another agent opens its newest), else the newest
+        string wanted = requestedChatRun;
+        requestedChatRun = null;
+        currentChat = (string.IsNullOrEmpty(wanted) ? null : userChatHistory.FirstOrDefault(h => string.Equals(h.RUN_NO, wanted, StringComparison.OrdinalIgnoreCase)))
+                      ?? userChatHistory[0];
+        currentChat.DETAILS = await GetChatHistDetl(currentChat.RUN_NO);
+        currentChatMessages = currentChat.DETAILS ?? new List<SV_OPENAI_CHAT_HIST_DETL>();
+        await SyncHandoffForCurrentChatAsync();
+        NoteChatShown();
+    }
+
+    private async Task NewChat()
+    {
+        if (selectedAgent == null)
+        {
+            return;
+        }
+        var chat = await CreateNewChat();
+        userChatHistory.Insert(0, chat);
+        currentChat = chat;
+        currentChatMessages = currentChat.DETAILS ?? new List<SV_OPENAI_CHAT_HIST_DETL>();
+        // A brand-new conversation can't be handed off: drop any banner/polling from the previous one.
+        StopHandoffPolling();
+        handedOff = false;
+        handoffStatus = string.Empty;
+        handoffStaffName = string.Empty;
+        staffNames.Clear();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    // ---- chat history panel (same ChatListPanel as the normal chatbot; the list is
+    //      inherently scoped to the selected agent because GetAllChatHistory is keyed
+    //      by CHAT_BOT_VER = "doc dept run") ----
+
+    private async Task OpenChatHistory()
+    {
+        if (selectedAgent == null || currentChat == null)
+        {
+            return;
+        }
+
+        ChatSelection chatSelection = new ChatSelection
+        {
+            ChatHistory = userChatHistory,
+            CurrentChat = currentChat
+        };
+        IDialogReference dialog = await DialogService.ShowPanelAsync<ChatListPanel>(chatSelection, new DialogParameters<ChatSelection>()
+        {
+            Content = chatSelection,
+            Alignment = HorizontalAlignment.Right,
+            Title = "Chats",
+            PrimaryAction = "Close",
+            SecondaryAction = "",
+            SecondaryActionEnabled = false,
+            ShowTitle = false,
+        });
+        await dialog.Result;
+
+        if (chatSelection.SelectedChatHistory != null
+            && !currentChat.RUN_NO.Equals(chatSelection.SelectedChatHistory.RUN_NO))
+        {
+            currentChat = chatSelection.SelectedChatHistory;
+            currentChat.DETAILS = await GetChatHistDetl(currentChat.RUN_NO);
+            currentChatMessages = currentChat.DETAILS ?? new List<SV_OPENAI_CHAT_HIST_DETL>();
+            NoteChatShown();
+            await InvokeAsync(StateHasChanged);
+            await ScrollChatToBottom();
+            await SyncHandoffForCurrentChatAsync();
+        }
+
+        if (chatSelection.ToDeleteChatHistory != null)
+        {
+            await DeleteChat(chatSelection.ToDeleteChatHistory);
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task DeleteChat(SV_OPENAI_CHAT_HIST chatToDelete)
+    {
+        // Its answer is still on the way, and would have nowhere to go.
+        if (run != null && string.Equals(run.Chat.RUN_NO, chatToDelete.RUN_NO, StringComparison.OrdinalIgnoreCase))
+        {
+            errorMessage = "That chat is still working on your request - delete it once the agent has answered.";
+            return;
+        }
+        bool deletingCurrent = currentChat != null && currentChat.RUN_NO == chatToDelete.RUN_NO;
+
+        userChatHistory.Remove(chatToDelete);
+        await Session.PostJsonAsync<string>("ChatApp/DeleteChatHistory", chatToDelete);
+
+        if (userChatHistory.Count == 0)
+        {
+            await NewChat();
+        }
+        else if (deletingCurrent)
+        {
+            currentChat = userChatHistory[0];
+            currentChat.DETAILS = await GetChatHistDetl(currentChat.RUN_NO);
+            currentChatMessages = currentChat.DETAILS ?? new List<SV_OPENAI_CHAT_HIST_DETL>();
+            await SyncHandoffForCurrentChatAsync();
+        }
+    }
+
+    // reportPoint / chipsHtml: a message from "Edit or ask on the picture" (ReportEditAsk) - the part of a report version
+    // the user pointed at, shown as chips over their words; it carries no attached files (they stay in the message box).
+    private async Task SendMessage(string inputText = null, JObject reportPoint = null, string chipsHtml = null)
+    {
+        // One request at a time, whichever agent chat sent it (26-Nov-2026)
+        if (selectedAgent == null || currentChat == null || waitingResponse || AgentDockState.Busy)
+        {
+            return;
+        }
+        string text = (inputText ?? userInput ?? string.Empty).Trim();
+        bool withFiles = reportPoint == null;
+        if (string.IsNullOrEmpty(text) && (!withFiles || pendingFiles.Count == 0))
+        {
+            return;
+        }
+        // Checked before anything is taken, so the text and the files stay where they are. (Files attached for a
+        // report agent stay attached when the user switches to an agent that takes one document.)
+        if (withFiles && pendingFiles.Count > MaxFilesPerMessage)
+        {
+            uploadNotice = "This agent takes one document a message - please remove " + (pendingFiles.Count - 1) + " of the files.";
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+        long attachedBytes = withFiles ? pendingFiles.Sum(f => f.Size) : 0;
+        if (withFiles && pendingFiles.Count > 1 && attachedBytes > (long)MaxMessageUploadMb * 1024 * 1024)
+        {
+            uploadNotice = "These files add up to " + (attachedBytes / 1048576.0).ToString("0.#") + " MB. Files sent together must stay under " +
+                           MaxMessageUploadMb + " MB - please send them in two messages.";
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+        if (inputText == null)
+        {
+            // Sent via the button: clear the box here (the Enter path already cleared it).
+            await ClearInputBox();
+        }
+
+        // Snapshot the conversation this exchange belongs to: the input unlocks before the
+        // saves at the bottom finish, so the user could switch chats while they're in flight.
+        var chat = currentChat;
+
+        // A file with no text still makes a valid message — the document IS the content.
+        List<FileSearchInfo> attachedDocs = withFiles ? await TakePendingFilesAsync() : new List<FileSearchInfo>();
+        if (string.IsNullOrEmpty(text))
+        {
+            if (attachedDocs.Count == 0)
+            {
+                await InvokeAsync(StateHasChanged);   // the files were gone: uploadNotice says so
+                return;
+            }
+            text = attachedDocs.Count == 1
+                ? "I've uploaded a document: " + attachedDocs[0].FileName
+                : "I've uploaded " + attachedDocs.Count + " files: " + string.Join(", ", attachedDocs.Select(d => d.FileName));
+        }
+
+        // While a colleague has the chat, their replies may have landed since the last poll. Pull
+        // them first so this message gets a line number nobody else has used.
+        if (handedOff)
+        {
+            await RefreshHandoffStateAsync(chat);
+        }
+
+        decimal line = SV_OPENAI_CHAT_HIST_DETL.GetMaxLineNo(currentChatMessages) + 10;
+        // What the user typed (or the file names above) is shown and stored as text, never drawn as HTML: typed tags or a
+        // Mac file name like "<img …>.png" would otherwise draw, for them and for a colleague who takes the chat over
+        // (security tests SEC-10/11, 3-Nov-2026). The model still gets the text as typed (UserPrompt below).
+        var userMsg = MakeMessage("User", (chipsHtml ?? string.Empty) + System.Net.WebUtility.HtmlEncode(text).Replace("\n", "<br>"), line);
+        userMsg.Documents.AddRange(attachedDocs);
+        currentChatMessages.Add(userMsg);
+
+        // Save before asking the server. A clash on the line number (a staff reply written in the
+        // same instant) fails the save: pull again, renumber and try once more. If it still fails,
+        // give the text back rather than show a message that was never stored.
+        bool saved = await AddNewChatMessage(userMsg);
+        if (!saved)
+        {
+            currentChatMessages.Remove(userMsg);
+            if (handedOff)
+            {
+                await RefreshHandoffStateAsync(chat);
+            }
+            userMsg.LINE_NO = SV_OPENAI_CHAT_HIST_DETL.GetMaxLineNo(currentChatMessages) + 10;
+            currentChatMessages.Add(userMsg);
+            saved = await AddNewChatMessage(userMsg);
+        }
+        if (!saved)
+        {
+            currentChatMessages.Remove(userMsg);
+            userInput = text;
+            errorMessage = "Your message could not be sent - please try again.";
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+        errorMessage = null;
+
+        // From here the request runs on its own (26-Nov-2026): it keeps its agent and conversation, so the chat can be
+        // minimised, or show another conversation, while the agent works - and the answer still lands where it was asked.
+        // One request at a time: Send stays off everywhere until it is answered.
+        run = new AgentRun
+        {
+            Agent = selectedAgent,
+            Chat = chat,
+            Messages = currentChatMessages,
+            Activity = new AgentActivity
+            {
+                AgentKey = selectedAgent.Key,
+                AgentName = string.IsNullOrWhiteSpace(displayName) ? selectedAgent.Display : displayName,
+                ChatRunNo = chat.RUN_NO,
+                Started = DateTime.Now
+            }
+        };
+        AgentRun thisRun = run;
+
+        StartLiveReply();
+        waitingResponse = true;
+        AgentDockState.Set(thisRun.Activity);
+        await SetBusyGuardAsync(true);
+        await InvokeAsync(StateHasChanged);
+        await ScrollChatToBottom();
+        _ = RotateStatusAsync(liveReplyId);
+
+        string answer;
+        string navigateTo = null;
+        string thought = null;   // the "Thought for 6s" note, for a reply that wasn't stopped
+        bool stopped = false;
+        try
+        {
+            JObject req = new JObject
+            {
+                ["COMP_CODE"] = thisRun.Agent.Comp,
+                ["DOC_TYPE"] = thisRun.Agent.Doc,
+                ["DEPT_CODE"] = thisRun.Agent.Dept,
+                ["RUN_NO"] = thisRun.Agent.Run,
+                ["UserPrompt"] = text.Replace("\n", "<br>"),
+                ["ShowQuery"] = showQuery,
+                ["USER_ID"] = Session.UserID
+            };
+
+            // Tell the server which record the user is looking at behind the chat overlay, so the
+            // agent's screen-reading tool has something to read. Sent every turn rather than once at
+            // open: the user can navigate to another record mid-conversation. Absent (block omitted)
+            // when they aren't on a record screen — the server then registers no screen tool at all.
+            if (ActiveScreenContext.TryGet(Session, out string scrnId, out string scrnKeys, out string scrnParam))
+            {
+                req["ActiveScreen"] = new JObject
+                {
+                    ["ScrnId"] = scrnId,
+                    ["Keys"] = scrnKeys,
+                    ["Param"] = scrnParam
+                };
+            }
+            // Which conversation this is. The four keys above identify the AGENT, not the chat —
+            // one agent serves many conversations, from many people — so the server cannot infer
+            // this, and guessing "the newest chat for this user" picks the wrong one whenever a
+            // second tab is open or an older chat is continued. Needed so a document uploaded here
+            // can be attached to this conversation's own record. Nothing here is trusted: the
+            // server re-checks that the conversation belongs to the session user before using it.
+            if (chat != null)
+            {
+                req["Conversation"] = new JObject
+                {
+                    ["DocType"] = chat.DOC_TYPE,
+                    ["DeptCode"] = chat.DEPT_CODE,
+                    ["RunNo"] = chat.RUN_NO,
+                    // The message this turn's upload belongs to. Saved with the attachment so the
+                    // picture reappears in its own bubble when the chat is reopened — the server
+                    // has no other way to tell which message carried the file.
+                    ["MessageLineNo"] = userMsg.LINE_NO
+                };
+            }
+
+            // Send the prior turns (everything before the message we just added) for context.
+            // CREA_BY rides along so the server can name the HR colleague behind a "Staff" row when
+            // it hands those turns to the model after a handoff.
+            // Pictures and files inside earlier replies (report cards, inspection panels) stay out: see
+            // WithoutInlineFiles.
+            var priorMessages = thisRun.Messages
+                .Take(thisRun.Messages.Count - 1)
+                .Select(m => new { m.MESG_ROLE, MESG_CONT = WithoutInlineFiles(m.MESG_CONT), m.CREA_BY })
+                .ToList();
+            req["DETAILS"] = JArray.FromObject(priorMessages);
+
+            // Attached documents ride along for server-side reading (form auto-fill, reports to restyle).
+            if (attachedDocs.Count > 0)
+            {
+                req["Documents"] = JArray.FromObject(attachedDocs);
+            }
+            // The part of a report version the user pointed at on its picture, and their quick changes there.
+            if (reportPoint != null)
+            {
+                req["ReportPoint"] = reportPoint;
+            }
+
+            sendCts = new CancellationTokenSource();
+            JObject resp = await GetAgentReplyAsync(req, sendCts.Token);
+            if (sendCts.IsCancellationRequested)
+            {
+                answer = StoppedAnswer();
+                stopped = true;
+            }
+            else
+            {
+                answer = resp?["Response"]?.ToString() ?? "(no response)";
+                navigateTo = resp?["NavigateTo"]?.ToString();
+                thought = liveThought.Length > 0 ? liveThought : ThoughtNote();
+
+                // Human handoff (AgentService rules 1 and 2). The one-time "passing you to a colleague"
+                // announcement is a real reply and is kept. The "a colleague is handling this" placeholder
+                // the server returns on later turns is NOT shown or saved — the banner says it, and the
+                // colleague's replies arrive through the poll. The banner and the polling belong to the
+                // conversation on screen: another conversation picks its state up when it is opened.
+                bool respHandedOff = resp?["HandedOff"]?.ToObject<bool>() ?? false;
+                bool respAnnounced = resp?["HandoffAnnounced"]?.ToObject<bool>() ?? false;
+                bool runShown = RunHere;
+                if (respHandedOff)
+                {
+                    if (runShown)
+                    {
+                        handedOff = true;
+                        handoffStatus = resp?["HandoffStatus"]?.ToString() ?? "WAIT";
+                        if (handoffPollCts == null)
+                        {
+                            StartHandoffPolling();
+                        }
+                    }
+                    if (!respAnnounced)
+                    {
+                        EndRun(null, true);
+                        await InvokeAsync(StateHasChanged);
+                        return;
+                    }
+                }
+                else if (handedOff && runShown)
+                {
+                    // A normal answer came back: the colleague handed the conversation back to the assistant.
+                    handedOff = false;
+                    StopHandoffPolling();
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Defensive: SessionState normally swallows the cancellation and returns null,
+            // but if it ever rethrows, treat it the same as a stop.
+            answer = StoppedAnswer();
+            stopped = true;
+        }
+        catch (Exception ex)
+        {
+            answer = "Error: " + ex.Message;
+        }
+        finally
+        {
+            sendCts?.Dispose();
+            sendCts = null;
+        }
+
+        // The answer goes to the request's own conversation - even when another one is on screen now, or this one was
+        // reloaded meanwhile (then the list on screen gets it too, numbered after both).
+        bool here = RunHere;
+        List<SV_OPENAI_CHAT_HIST_DETL> shownList = here && !ReferenceEquals(currentChatMessages, thisRun.Messages) ? currentChatMessages : null;
+        line = Math.Max(SV_OPENAI_CHAT_HIST_DETL.GetMaxLineNo(thisRun.Messages),
+                        shownList == null ? 0 : SV_OPENAI_CHAT_HIST_DETL.GetMaxLineNo(shownList)) + 10;
+        var asstMsg = MakeMessage("Assistant", answer, line, chat);
+        thisRun.Messages.Add(asstMsg);
+        shownList?.Add(asstMsg);
+        if (thought != null)
+        {
+            thoughtNotes[NoteKey(asstMsg)] = thought;
+        }
+
+        // A form to open (the action tool's NavigateTo, below) only while the user is looking at this chat; otherwise it
+        // waits for them on the "done" card ("Open the form") instead of pulling them away from what they are doing.
+        bool formLink = !string.IsNullOrEmpty(navigateTo) && navigateTo.StartsWith("EpfScreen/", StringComparison.OrdinalIgnoreCase);
+        bool looking = here && ChatShown;
+
+        AgentActivity finished = Finished(thisRun.Activity, answer, stopped, formLink && !looking ? navigateTo : null);
+        if (looking)
+        {
+            // Paint the reply (or the "Response stopped." note) and unlock the input before the
+            // persistence round trips below — otherwise the spinner lingers for two API calls
+            // after the answer (or the stop click) already happened.
+            EndRun(finished, true);
+            await InvokeAsync(StateHasChanged);
+            await ScrollChatToBottom();
+            await AddNewChatMessage(asstMsg);
+        }
+        else
+        {
+            // Not on screen: saved first, so the done card's "Open chat" finds the answer in the conversation.
+            await AddNewChatMessage(asstMsg);
+            EndRun(finished, false);
+            await InvokeAsync(StateHasChanged);
+            if (here)
+            {
+                await ScrollChatToBottom();
+            }
+        }
+
+        // Keep the history panel browsable: first exchange titles the chat from the user's
+        // message (ChatApp/GetChatTopicDesc can't be used here — its model lookup expects
+        // REF_* to be a chatbot version, but agent chats point REF_* at the agent); every
+        // exchange refreshes the last-message preview + timestamp.
+        if (chat.CHAT_TOPIC == "New Chat")
+        {
+            chat.CHAT_TOPIC = ToSnippet(text, 50);
+        }
+        chat.CHAT_DESC = ToSnippet(answer, 80);
+        chat.TIME_LOG = DateTime.Now;
+        try
+        {
+            await UpdateChatHeader(chat);
+        }
+        catch { /* cosmetic — the conversation itself is already saved */ }
+
+        // This turn wrote to the record the user has open behind this overlay. That screen fetched
+        // its record when it opened, so it is now showing values that are out of date — the user
+        // sees "Shortlisted by HR" while the database says otherwise, and cannot tell whether the
+        // agent did anything. Tell the screen to re-fetch itself.
+        //
+        // Read off the LIVE reply, deliberately not off the stored message: reopening this
+        // conversation tomorrow must not refresh anything, and unlike the options card this is an
+        // event, not a piece of state the turn carries.
+        var changed = RecordChangedRegex.Match(answer ?? string.Empty);
+        if (changed.Success)
+        {
+            AiChatUiService.NotifyRecordChanged(changed.Groups[1].Value.Trim());
+        }
+
+        // The action tool asked for the user to be taken to a form page (e.g. to submit a form the
+        // agent just saved). The URL is built server-side from the screen's own keys — the model
+        // only triggers the navigation; it never composes the URL. Restricted to in-app screen
+        // pages, and never stored with the message, so reopening a chat can't re-trigger it.
+        if (formLink && looking)
+        {
+            AiChatUiService.Close();   // get the overlay out of the way so the form is visible
+            NavigationManager.NavigateTo(navigateTo);
+        }
+    }
+
+    // Stop button: aborts the in-flight request. The browser drops the HTTP call, SendMessage's
+    // await returns null, and the "Response stopped." note is shown in place of the answer.
+    // (The server keeps processing but its result is discarded — nothing is saved client-side.)
+    private void StopResponse()
+    {
+        try
+        {
+            sendCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The response finished between the click and the cancel — nothing to stop.
+        }
+    }
+
+    // ---- the request the agent is working on (26-Nov-2026) ----
+    // It runs on its own: the chat can be minimised to a tab at the bottom of the screen (AgentDock, "–" in the overlay's
+    // title row) or show another conversation while the agent works, and the answer still lands in the conversation it was
+    // asked in. One request at a time.
+
+    private class AgentRun
+    {
+        public AgentOption Agent { get; set; }
+        public SV_OPENAI_CHAT_HIST Chat { get; set; }
+        public List<SV_OPENAI_CHAT_HIST_DETL> Messages { get; set; }   // its conversation's messages when it was sent
+        public AgentActivity Activity { get; set; }                     // what the tab and the cards show
+    }
+
+    private AgentRun run;     // this chat's own request, or null
+    private bool disposed;    // swapped out (AI Pal's own chat opened over it) - its request may still be on the way
+
+    // The request's own conversation is the one on screen.
+    private bool RunHere => run != null && !disposed && ShowsActivityChat(run.Activity);
+
+    private bool ShowsActivityChat(AgentActivity a) =>
+        a != null && selectedAgent != null && currentChat != null && a.Is(selectedAgent.Key, currentChat.RUN_NO);
+
+    // The agent is working on a request this chat didn't send: an agent chat swapped out meanwhile still owns it.
+    private bool BusyElsewhere => run == null && AgentDockState.Busy;
+
+    // The request being worked on, whichever chat owns it.
+    private AgentActivity WorkingActivity => run?.Activity ?? (AgentDockState.Busy ? AgentDockState.Current : null);
+
+    // Showing the conversation that request belongs to, while it works.
+    private bool WorkingHere => (waitingResponse && RunHere) || (BusyElsewhere && ShowsActivityChat(AgentDockState.Current));
+
+    // The agent chat is on screen: open, in agent mode, not minimised.
+    private bool ChatShown =>
+        AiChatUiService.IsOpen && AiChatUiService.CurrentType == AiChatUiType.AiPalAgent && !AgentDockState.Minimised;
+
+    // A request from another conversation has been answered while this chat is open: the banner at the top of the chat.
+    private AgentActivity OtherChatActivity
+    {
+        get
+        {
+            AgentActivity a = AgentDockState.Current;
+            return a != null && (a.State == AgentActivityState.Done || a.State == AgentActivityState.NeedsYou)
+                   && currentChat != null && !ShowsActivityChat(a) ? a : null;
+        }
+    }
+
+    // "–" next to the overlay's ×: only while the agent chat is on screen and the agent works.
+    private bool ShowMinimise => AgentDockState.Busy && ChatShown;
+
+    private async Task MinimiseAsync()
+    {
+        await AgentDockState.MinimiseAsync();
+    }
+
+    // The tab's or card's Stop (only the chat that owns the request does anything)
+    private void StopFromDock()
+    {
+        _ = InvokeAsync(StopResponse);
+    }
+
+    // Stop, from this chat: its own request, or the one a swapped-out chat owns.
+    private void StopAny()
+    {
+        if (run != null)
+        {
+            StopResponse();
+        }
+        else
+        {
+            AgentDockState.RequestStop();
+        }
+    }
+
+    // What the tab and the cards say about the finished request: the answer's first words, and whether it needs the user -
+    // choices to pick from (the AIPAL_OPTIONS marker), or a form to open that was held back.
+    private static AgentActivity Finished(AgentActivity a, string answer, bool stopped, string heldForm)
+    {
+        AgentOptionSet choices = OptionsOf(answer);
+        a.Seconds = Math.Max(1, (int)Math.Round((DateTime.Now - a.Started).TotalSeconds));
+        a.Line = PlainLine(answer, 140);
+        a.Question = choices.Options.Count > 0 ? choices.Title : string.Empty;
+        a.NavigateTo = heldForm ?? string.Empty;
+        a.CardClosed = false;
+        a.State = stopped ? AgentActivityState.Stopped
+                : choices.Options.Count > 0 || !string.IsNullOrEmpty(heldForm) ? AgentActivityState.NeedsYou
+                : AgentActivityState.Done;
+        return a;
+    }
+
+    // The request is over. Looking at it: nothing more to say. Otherwise it stays as the tab's state: the "done" card - or
+    // the "Stopped" note - at the bottom right while the chat isn't on screen (minimised, AI Pal's own chat over it,
+    // closed), the banner when the chat shows another conversation, and an agent chat showing its conversation picks the
+    // answer up. Plus a Windows notification when MecWise isn't in front (chat.js decides).
+    private void EndRun(AgentActivity finished, bool looking)
+    {
+        run = null;
+        waitingResponse = false;
+        _ = SetBusyGuardAsync(false);
+        if (disposed)
+        {
+            AgentDockState.StopRequested -= StopFromDock;
+        }
+        if (finished != null && finished.State != AgentActivityState.Stopped)
+        {
+            _ = NotifyAsync(finished);
+        }
+        if (finished == null || looking || (finished.State == AgentActivityState.Stopped && ChatShown))
+        {
+            AgentDockState.Set(null);
+            return;
+        }
+        AgentDockState.Set(finished);
+    }
+
+    private async Task NotifyAsync(AgentActivity a)
+    {
+        if (ChatJS == null)
+        {
+            return;
+        }
+        bool needs = a.State == AgentActivityState.NeedsYou;
+        string body = !needs ? a.Line
+                    : !string.IsNullOrEmpty(a.NavigateTo) ? "Your form is ready to check."
+                    : a.Question;
+        try
+        {
+            await ChatJS.InvokeAsync<bool>("dockNotify", a.AgentName + (needs ? " needs you" : " finished"), body);
+        }
+        catch { /* an older cached chat.js: MecWise's own card still says it */ }
+    }
+
+    // While the agent works, a refresh or closing the tab would lose its answer: the browser asks "Leave site?" first.
+    private async Task SetBusyGuardAsync(bool on)
+    {
+        if (ChatJS == null)
+        {
+            return;
+        }
+        try
+        {
+            await ChatJS.InvokeVoidAsync("dockBusy", on);
+        }
+        catch { /* an older cached chat.js: no question */ }
+    }
+
+    // The tab's status line follows the chat's.
+    private void PublishStatus()
+    {
+        AgentActivity a = run?.Activity;
+        if (a == null || a.State != AgentActivityState.Working)
+        {
+            return;
+        }
+        a.Kind = liveKind;
+        a.Phrase = livePhrase;
+        AgentDockState.Touch();
+    }
+
+    // The answer has started arriving: the tab says it is being written.
+    private void PublishWriting()
+    {
+        AgentActivity a = run?.Activity;
+        if (a == null || a.State != AgentActivityState.Working)
+        {
+            return;
+        }
+        a.Kind = "writing";
+        a.Phrase = PickPhrase("writing", a.Phrase);
+        AgentDockState.Touch();
+    }
+
+    // Back from the tab or a card: on the request's conversation (another one may be on screen).
+    private async Task ShowFromTabAsync()
+    {
+        AgentActivity a = run?.Activity ?? AgentDockState.Current;
+        if (a != null && !ShowsActivityChat(a))
+        {
+            await ShowChatAsync(a.AgentKey, a.ChatRunNo);
+        }
+        NoteChatShown();
+        await InvokeAsync(StateHasChanged);
+        await ScrollChatToBottom();
+    }
+
+    // "Show it" on the banner (a finished request) and on the one-at-a-time note (the request still working)
+    private async Task ShowOtherChatAsync()
+    {
+        AgentActivity a = OtherChatActivity;
+        if (a != null)
+        {
+            await ShowActivityChatAsync(a);
+        }
+    }
+
+    private async Task ShowRunChatAsync()
+    {
+        AgentActivity a = WorkingActivity;
+        if (a != null)
+        {
+            await ShowActivityChatAsync(a);
+        }
+    }
+
+    private async Task ShowActivityChatAsync(AgentActivity a)
+    {
+        await ShowChatAsync(a.AgentKey, a.ChatRunNo);
+        NoteChatShown();
+        await InvokeAsync(StateHasChanged);
+        await ScrollChatToBottom();
+    }
+
+    // Opens one conversation: of the agent on screen, or of another agent (loaded first).
+    private async Task ShowChatAsync(string agentKey, string chatRunNo)
+    {
+        if (selectedAgent == null || !string.Equals(selectedAgent.Key, agentKey, StringComparison.OrdinalIgnoreCase))
+        {
+            AgentOption agent = agents.FirstOrDefault(x => string.Equals(x.Key, agentKey, StringComparison.OrdinalIgnoreCase))
+                                ?? (run != null && string.Equals(run.Agent.Key, agentKey, StringComparison.OrdinalIgnoreCase) ? run.Agent : null);
+            if (agent == null)
+            {
+                return;
+            }
+            selectedAgent = agent;
+            requestedChatRun = chatRunNo;
+            await LoadAgentAsync(agent);
+            return;
+        }
+        SV_OPENAI_CHAT_HIST target = userChatHistory.FirstOrDefault(h => string.Equals(h.RUN_NO, chatRunNo, StringComparison.OrdinalIgnoreCase));
+        if (target == null)
+        {
+            requestedChatRun = chatRunNo;
+            await LoadConversationsAsync();
+            return;
+        }
+        currentChat = target;
+        currentChat.DETAILS = await GetChatHistDetl(target.RUN_NO);
+        currentChatMessages = currentChat.DETAILS ?? new List<SV_OPENAI_CHAT_HIST_DETL>();
+        await SyncHandoffForCurrentChatAsync();
+    }
+
+    // The user now sees the conversation a finished request belongs to: its card and banner have done their job.
+    private void NoteChatShown()
+    {
+        AgentActivity a = AgentDockState.Current;
+        if (a != null && a.State != AgentActivityState.Working && ChatShown && ShowsActivityChat(a))
+        {
+            AgentDockState.Set(null);
+        }
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex HiddenBlocksRegex = new System.Text.RegularExpressions.Regex(
+        "<(style|script)[^>]*>.*?</\\1>|<!--.*?-->",
+        System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    // An answer's first words as plain text, for the done card and the notification.
+    private static string PlainLine(string html, int max)
+    {
+        string s = HiddenBlocksRegex.Replace(html ?? string.Empty, " ");
+        s = System.Text.RegularExpressions.Regex.Replace(s, "<[^>]+>", " ");
+        s = System.Net.WebUtility.HtmlDecode(s);
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"\s+", " ").Trim();
+        return s.Length <= max ? s : s.Substring(0, max - 1) + "…";
+    }
+
+    // ---- document upload handlers ----
+
+    private async Task OnFileUploadCompleted(IEnumerable<FluentInputFileEventArgs> newFiles)
+    {
+        uploadNotice = null;
+        foreach (var file in newFiles)
+        {
+            string extension = Path.GetExtension(file.Name)?.ToLower();
+            if (!UploadExtensions.Contains(extension))
+            {
+                uploadNotice = $"Unsupported file type \"{extension}\". Allowed: {UploadAcceptString}";
+                file.LocalFile?.Delete();
+                continue;
+            }
+            if (file.Size > (long)MaxUploadMb * 1024 * 1024)
+            {
+                uploadNotice = $"\"{file.Name}\" exceeds the {MaxUploadMb} MB limit.";
+                file.LocalFile?.Delete();
+                continue;
+            }
+
+            if (MaxFilesPerMessage == 1)
+            {
+                // One document per message: a new pick replaces the previous one.
+                ClearPendingFiles();
+                pendingFiles.Add(file);
+                continue;
+            }
+
+            // The same file picked again replaces the earlier pick rather than going twice.
+            FluentInputFileEventArgs same = pendingFiles.FirstOrDefault(p => string.Equals(p.Name, file.Name, StringComparison.OrdinalIgnoreCase));
+            if (same != null)
+            {
+                same.LocalFile?.Delete();
+                pendingFiles.Remove(same);
+            }
+            if (pendingFiles.Count >= MaxFilesPerMessage)
+            {
+                uploadNotice = "You can attach up to " + MaxFilesPerMessage + " files to one message, so \"" + file.Name + "\" was left out.";
+                file.LocalFile?.Delete();
+                continue;
+            }
+            pendingFiles.Add(file);
+        }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void RemovePendingFile(FluentInputFileEventArgs file)
+    {
+        file?.LocalFile?.Delete();
+        pendingFiles.Remove(file);
+        uploadNotice = null;
+    }
+
+    private void ClearPendingFiles()
+    {
+        foreach (FluentInputFileEventArgs f in pendingFiles)
+        {
+            f.LocalFile?.Delete();
+        }
+        pendingFiles.Clear();
+    }
+
+    // Reads the staged files into FileSearchInfos (base64), in the order they were attached, and releases their
+    // temp copies. A file that has gone is left out and named in uploadNotice.
+    private async Task<List<FileSearchInfo>> TakePendingFilesAsync()
+    {
+        var docs = new List<FileSearchInfo>();
+        var gone = new List<string>();
+        try
+        {
+            foreach (FluentInputFileEventArgs file in pendingFiles)
+            {
+                string filePath = file.LocalFile?.FullName;
+                if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
+                {
+                    byte[] bytes = await File.ReadAllBytesAsync(filePath);
+                    docs.Add(new FileSearchInfo
+                    {
+                        FileName = file.Name,
+                        FileType = file.ContentType,
+                        Base64Data = Convert.ToBase64String(bytes)
+                    });
+                }
+                else
+                {
+                    gone.Add(file.Name);
+                }
+            }
+        }
+        finally
+        {
+            ClearPendingFiles();
+        }
+        if (gone.Count > 0)
+        {
+            string names = "\"" + string.Join("\", \"", gone) + "\"";
+            uploadNotice = gone.Count == 1
+                ? names + " is no longer available — please attach it again."
+                : names + " are no longer available — please attach them again.";
+        }
+        return docs;
+    }
+
+    // The earlier turns go back to the server with every message, but the pictures and files inside the replies
+    // (report cards, inspection panels: data: links) are only for the screen - the server works from the replies'
+    // hidden notes and the conversation's filed uploads, never from those links. Left in, a chat with a few
+    // batches of reports (about 1.6 MB a batch) would soon pass the 15 MB a request may carry. The saved
+    // messages keep them.
+    private static readonly System.Text.RegularExpressions.Regex InlineFileRegex =
+        new System.Text.RegularExpressions.Regex("(src|href)=\"data:[^\"]*\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    private static string WithoutInlineFiles(string html)
+    {
+        if (string.IsNullOrEmpty(html) || !html.Contains("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            return html;
+        }
+        return InlineFileRegex.Replace(html, "$1=\"\"");
+    }
+
+    private void OnUserInputChanged(ChangeEventArgs e)
+    {
+        if (ignoreNextInputChange)
+        {
+            // Swallow the stray input event fired by the Enter key's default newline.
+            userInput = string.Empty;
+            return;
+        }
+        userInput = e?.Value?.ToString() ?? string.Empty;
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey)
+        {
+            // Don't clear the box (and lose the text) while a response is still loading —
+            // SendMessage would reject the call anyway. (Any agent chat's request: one at a time.)
+            if (waitingResponse || AgentDockState.Busy)
+            {
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(userInput) && pendingFiles.Count == 0)
+            {
+                return;
+            }
+
+            string messageToSend = userInput;
+            ignoreNextInputChange = true;
+            await ClearInputBox();
+
+            await SendMessage(messageToSend);
+
+            await Task.Delay(100);
+            ignoreNextInputChange = false;
+        }
+    }
+
+    // The FluentTextArea web component keeps its own internal DOM value, so setting the bound
+    // property alone doesn't visibly empty the box — it also has to be cleared in the DOM.
+    private async Task ClearInputBox()
+    {
+        userInput = string.Empty;
+        StateHasChanged();
+        if (ChatJS != null)
+        {
+            await ChatJS.InvokeVoidAsync("clearTextarea", "agentUserInput");
+            await Task.Delay(10);
+            await ChatJS.InvokeVoidAsync("clearTextarea", "agentUserInput");
+            await Task.Delay(10);
+            await ChatJS.InvokeVoidAsync("clearTextarea", "agentUserInput");
+        }
+        userInput = string.Empty;
+        StateHasChanged();
+    }
+
+    private async Task ScrollChatToBottom()
+    {
+        if (ChatJS != null)
+        {
+            await ChatJS.InvokeVoidAsync("scrollToBottom", "agent-chatbox");
+        }
+    }
+
+    // Keeps a growing reply in view, unless the user has scrolled up to read something else.
+    private async Task FollowChat()
+    {
+        if (ChatJS == null)
+        {
+            return;
+        }
+        try
+        {
+            await ChatJS.InvokeVoidAsync("followChat", "agent-chatbox");
+        }
+        catch
+        {
+            // Stale cached chat.js without followChat: plain scroll-to-bottom still works.
+            await ScrollChatToBottom();
+        }
+    }
+
+    // ---- the reply being written (typing effect) ----
+    // Agent/StreamAgentResponse reports what the agent is busy with and sends the answer as it is
+    // written (AgentController.StreamAgentResponse). These fields hold that live state until the
+    // finished reply is saved and drawn as a normal message.
+
+    private int liveReplyId;                  // which reply the status rotation belongs to
+    private string liveKind = "thinking";     // what the agent is busy with: a StatusPhrases key
+    private string livePhrase = string.Empty;
+    private string liveText = string.Empty;   // the answer so far
+    private string liveThought = string.Empty;
+    private bool liveToolRunning;             // a tool started after the first words
+    private bool liveRenderQueued;
+    private DateTime liveStarted;
+    private readonly List<string> liveTools = new List<string>();
+
+    // "Thought for 6s · checked the records" above each reply written in this window. Not saved:
+    // a reopened conversation shows its replies without it. Keyed like dismissedOptionsKey.
+    private readonly Dictionary<string, string> thoughtNotes = new Dictionary<string, string>();
+
+    // What the status line says for each kind the server reports (AgentProgress.ToolKind). A line
+    // is picked at random and swapped every 1.5 s while the kind holds, so a long wait never reads
+    // as stuck.
+    private static readonly Dictionary<string, string[]> StatusPhrases = new Dictionary<string, string[]>
+    {
+        ["thinking"] = new[] { "Thinking it over…", "Connecting the dots…", "Mulling over your question…", "Putting the pieces together…", "Brewing some ideas…" },
+        ["data"] = new[] { "Digging through the records…", "Crunching the numbers…", "Counting heads…", "Sorting through the results…" },
+        ["docs"] = new[] { "Flipping through the handbook…", "Skimming the documents…", "Finding the right page…" },
+        ["calendar"] = new[] { "Peeking at calendars…", "Hunting for a free slot…", "Lining up everyone's diaries…", "Juggling the time slots…" },
+        ["photo"] = new[] { "Taking a closer look at the photo…", "Zooming in on the details…", "Scanning every corner…", "Looking for anything out of place…", "Getting a second pair of eyes on it…", "Marking what stands out…" },
+        ["form"] = new[] { "Filling in the form…", "Double-checking every field…", "Putting the details in place…", "Ticking the right boxes…" },
+        ["screen"] = new[] { "Reading the screen you have open…", "Looking over this record…", "Taking in the details on screen…", "Checking what's in front of you…" },
+        ["report"] = new[] { "Reading your request…", "Changing the report…", "Checking nothing broke…", "Drawing the preview…" },
+        ["writing"] = new[] { "Writing your answer…", "Choosing the right words…", "Polishing the reply…" },
+        ["working"] = new[] { "Working on it…", "Nearly there…" }
+    };
+
+    // The second half of the "Thought for…" note: what the agent did on the way.
+    private static readonly Dictionary<string, string> ToolNotes = new Dictionary<string, string>
+    {
+        ["data"] = "checked the records",
+        ["docs"] = "read the documents",
+        ["calendar"] = "checked calendars",
+        ["photo"] = "looked at the photo",
+        ["form"] = "worked on the form",
+        ["screen"] = "read your screen",
+        ["report"] = "worked on the report"
+    };
+
+    // Each kind's icon; ChatAgent.razor.css animates them (.agent-status-<kind>).
+    private static readonly Dictionary<string, MarkupString> StatusIcons = new Dictionary<string, MarkupString>
+    {
+        ["thinking"] = new MarkupString("<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M12 2c.7 5.1 4.9 9.3 10 10-5.1.7-9.3 4.9-10 10-.7-5.1-4.9-9.3-10-10 5.1-.7 9.3-4.9 10-10z\"/></svg>"),
+        ["data"] = new MarkupString("<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" aria-hidden=\"true\"><ellipse cx=\"12\" cy=\"5.5\" rx=\"7\" ry=\"2.8\"/><path d=\"M5 5.5v13c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-13\"/><path d=\"M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8\"/></svg>"),
+        ["docs"] = new MarkupString("<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 5.5c3-1.3 6-1.3 9 .8 3-2.1 6-2.1 9-.8v13c-3-1.3-6-1.3-9 .8-3-2.1-6-2.1-9-.8z\"/><path d=\"M12 6.3v13\"/></svg>"),
+        ["calendar"] = new MarkupString("<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" aria-hidden=\"true\"><rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15\" rx=\"2\"/><path d=\"M3.5 10h17M8 3v4M16 3v4\"/></svg>"),
+        ["photo"] = new MarkupString("<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 8h3l2-2.5h6L17 8h3v11H4z\"/><circle cx=\"12\" cy=\"13.5\" r=\"3.5\"/></svg>"),
+        ["form"] = new MarkupString("<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"5\" y=\"4.5\" width=\"14\" height=\"16\" rx=\"2\"/><path d=\"M9 4.5V3h6v1.5M8.5 10h7M8.5 14h7M8.5 18h4\"/></svg>"),
+        ["screen"] = new MarkupString("<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"4.5\" width=\"18\" height=\"12\" rx=\"1.5\"/><path d=\"M9 20h6M12 16.5V20\"/></svg>"),
+        ["report"] = new MarkupString("<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6 3h8l4 4v14H6z\"/><path d=\"M14 3v4h4M9 12h6M9 16h6\"/></svg>"),
+        ["writing"] = new MarkupString("<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 20l1-4.5L15.5 5a2.1 2.1 0 013 3L8 18.5z\"/><path d=\"M13.5 7l3 3\"/></svg>")
+    };
+
+    private static readonly MarkupString CheckIcon = new MarkupString("<svg width=\"12\" height=\"12\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 8.5l3 3 7-7\"/></svg>");
+
+    // Drawn inside the answer's own markup so it sits right after the last word.
+    private const string CaretHtml = "<span class=\"agent-caret\" aria-hidden=\"true\"></span>";
+
+    private static MarkupString StatusIcon(string kind)
+    {
+        return StatusIcons.TryGetValue(kind, out MarkupString icon) ? icon : StatusIcons["thinking"];
+    }
+
+    // @key re-creates the words element whenever they change, so its fade-in plays each time.
+    private RenderFragment LiveStatus => @<div class="agent-status">
+        <span class="agent-status-icon agent-status-@liveKind">@StatusIcon(liveKind)</span>
+        <span class="agent-status-text" @key="livePhrase">@livePhrase</span>
+    </div>;
+
+    private static string NoteKey(SV_OPENAI_CHAT_HIST_DETL m)
+    {
+        return $"{m.RUN_NO}|{m.LINE_NO}";
+    }
+
+    private void StartLiveReply()
+    {
+        liveReplyId++;
+        liveStarted = DateTime.Now;
+        liveText = string.Empty;
+        liveThought = string.Empty;
+        liveToolRunning = false;
+        liveTools.Clear();
+        livePhrase = string.Empty;
+        SetLiveKind("thinking");
+    }
+
+    private void SetLiveKind(string kind)
+    {
+        if (string.IsNullOrEmpty(kind) || !StatusPhrases.ContainsKey(kind))
+        {
+            kind = "working";
+        }
+        if (kind != liveKind || string.IsNullOrEmpty(livePhrase))
+        {
+            livePhrase = PickPhrase(kind, null);
+        }
+        liveKind = kind;
+        if (ToolNotes.ContainsKey(kind) && !liveTools.Contains(kind))
+        {
+            liveTools.Add(kind);
+        }
+        PublishStatus();
+    }
+
+    private static string PickPhrase(string kind, string current)
+    {
+        string[] lines = StatusPhrases[kind];
+        string next = lines[Random.Shared.Next(lines.Length)];
+        // Never the same line twice in a row when there's another to say.
+        if (next == current && lines.Length > 1)
+        {
+            next = lines[(Array.IndexOf(lines, next) + 1) % lines.Length];
+        }
+        return next;
+    }
+
+    // Swaps the status line's words every 1.5 s while the agent works. Ends by itself when this
+    // reply is finished or a newer one has started.
+    private async Task RotateStatusAsync(int replyId)
+    {
+        while (true)
+        {
+            await Task.Delay(1500);
+            if (!waitingResponse || replyId != liveReplyId)
+            {
+                return;
+            }
+            if (liveText.Length == 0 || liveToolRunning)
+            {
+                livePhrase = PickPhrase(liveKind, livePhrase);
+                PublishStatus();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    private string ThoughtNote()
+    {
+        int secs = Math.Max(1, (int)Math.Round((DateTime.Now - liveStarted).TotalSeconds));
+        string did = string.Join(", ", liveTools.Select(k => ToolNotes[k]));
+        return did.Length == 0 ? $"Thought for {secs}s" : $"Thought for {secs}s · {did}";
+    }
+
+    // The answer so far, safe to draw: a tag cut off part-way ("<tab") is held back until it is
+    // complete, so it never flashes up as text.
+    private string LiveAnswerHtml()
+    {
+        string text = liveText;
+        int open = text.LastIndexOf('<');
+        return open > text.LastIndexOf('>') ? text.Substring(0, open) : text;
+    }
+
+    // Stopping keeps whatever was already written, with a note that it stopped there.
+    private string StoppedAnswer()
+    {
+        string written = LiveAnswerHtml().Trim();
+        return written.Length == 0
+            ? "<i>Response stopped.</i>"
+            : written + "<p><i>Response stopped.</i></p>";
+    }
+
+    // Pieces arrive a few words at a time; drawing every one would redraw the chat dozens of times
+    // a second. Draw at most every 50 ms, always with the newest text, and keep it in view.
+    private async Task QueueLiveRenderAsync()
+    {
+        if (liveRenderQueued)
+        {
+            return;
+        }
+        liveRenderQueued = true;
+        await Task.Delay(50);
+        liveRenderQueued = false;
+        if (!waitingResponse)
+        {
+            return;   // finished meanwhile: the saved message is drawn instead
+        }
+        await InvokeAsync(StateHasChanged);
+        await FollowChat();
+    }
+
+    // The switch the browser's HttpClient handler reads to hand a response over as it arrives
+    // instead of all at once: what SetBrowserResponseStreamingEnabled(true) sets, without pulling
+    // in the WebAssembly HTTP package for one call.
+    private static readonly HttpRequestOptionsKey<bool> StreamResponse = new HttpRequestOptionsKey<bool>("WebAssemblyEnableStreamingResponse");
+    private static readonly HttpClient StreamClient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+
+    // The browser's fetch options for one call (what SetBrowserRequestCredentials sets, same package reason as above). The
+    // reply's call goes WITHOUT cookies (26-Nov-2026): the API locks the user's ASP.NET session for each request (Global.asax:
+    // SessionStateBehavior.Required), so a reply taking a minute held up every other call from the browser - open another
+    // module while the agent works and the module waited for the agent (measured on the site: 5.6 s with the cookie, 12 ms
+    // without). The call signs in with its Authorization + Session headers, not the cookie, and the agent's server code
+    // doesn't use the ASP.NET session, so it runs the same - in a session of its own.
+    private static readonly HttpRequestOptionsKey<IDictionary<string, object>> FetchOptions = new HttpRequestOptionsKey<IDictionary<string, object>>("WebAssemblyFetchOptions");
+
+    // Sends the reply's call. A 401 = the access token ran out (it lasts 15 minutes; the framework renews it only when a call
+    // is turned down): renew it and send once more - the turn hasn't run, so asking again is safe. Before, a 401 fell back to
+    // Agent/GetAgentResponse, which carries the cookie and so locked the other calls again.
+    private async Task<HttpResponseMessage> SendReplyRequestAsync(JObject req, CancellationToken ct)
+    {
+        HttpResponseMessage response = await SendReplyRequestOnceAsync(req, ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized && await Session.RefreshAccessTokenAsync())
+        {
+            response.Dispose();
+            response = await SendReplyRequestOnceAsync(req, ct);
+        }
+        return response;
+    }
+
+    private async Task<HttpResponseMessage> SendReplyRequestOnceAsync(JObject req, CancellationToken ct)
+    {
+        // Not disposed here: the answer is still arriving through it when this returns (the response keeps it).
+        var request = new HttpRequestMessage(HttpMethod.Post, Session.GetAbsoluteApiUrl("Agent/StreamAgentResponse"))
+        {
+            Content = new StringContent(req.ToString(Newtonsoft.Json.Formatting.None), System.Text.Encoding.UTF8, "application/json")
+        };
+        request.Options.Set(StreamResponse, true);
+        request.Options.Set(FetchOptions, new Dictionary<string, object> { ["credentials"] = "omit" });
+        // The same two headers every other API call carries (APIClient.AddHeaders).
+        if (Session.AccessToken != null)
+        {
+            request.Headers.TryAddWithoutValidation("Authorization", $"{Session.AccessToken.token_type} {Session.AccessToken.access_token}");
+        }
+        if (!string.IsNullOrEmpty(Session.UserID))
+        {
+            request.Headers.TryAddWithoutValidation("Session", await Session.GetRequestHeaderSessionAsync());
+        }
+        return await StreamClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+    }
+
+    // Asks for the reply through Agent/StreamAgentResponse, showing the agent's progress and the
+    // answer as it is written, and returns the finished reply: the same object
+    // Agent/GetAgentResponse returns. Falls back to that route (no typing, same reply) when the API
+    // predates the streaming one (404) or still turns the call down after a token renewal (401) -
+    // neither has run the turn, so asking again is safe. Null when stopped.
+    private async Task<JObject> GetAgentReplyAsync(JObject req, CancellationToken ct)
+    {
+        bool fallBack = false;
+        JObject result = null;
+        try
+        {
+            using HttpResponseMessage response = await SendReplyRequestAsync(req, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                fallBack = true;
+            }
+            else
+            {
+                using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct));
+                string line;
+                while ((line = await reader.ReadLineAsync(ct)) != null)
+                {
+                    if (string.IsNullOrWhiteSpace(line))
+                    {
+                        continue;
+                    }
+                    JObject report = JObject.Parse(line);
+                    switch (report["type"]?.ToString())
+                    {
+                        case "status":
+                            SetLiveKind(report["kind"]?.ToString());
+                            liveToolRunning = liveText.Length > 0 && liveKind != "writing";
+                            await InvokeAsync(StateHasChanged);
+                            break;
+                        case "delta":
+                            if (liveText.Length == 0)
+                            {
+                                liveThought = ThoughtNote();
+                                PublishWriting();
+                            }
+                            liveToolRunning = false;
+                            liveText += report["text"]?.ToString();
+                            _ = QueueLiveRenderAsync();
+                            break;
+                        case "done":
+                            result = report["result"] as JObject;
+                            break;
+                        case "error":
+                            result = new JObject { ["Response"] = "Error: " + report["text"] };
+                            break;
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return null;
+        }
+
+        if (fallBack)
+        {
+            return await Session.PostJsonAsync<JObject>("Agent/GetAgentResponse", ct, req);
+        }
+
+        // The stream ended without its last line (the connection dropped): keep what arrived.
+        if (result == null && liveText.Length > 0)
+        {
+            result = new JObject { ["Response"] = LiveAnswerHtml() + "<p><i>The reply was cut off. Please try again.</i></p>" };
+        }
+        return result;
+    }
+
+    // ---- human handoff: banner, polling, staff bubbles ----
+
+    private string HandoffBannerText =>
+        handoffStatus == "TAKEN" && !string.IsNullOrEmpty(handoffStaffName)
+            ? $"You're now talking to {handoffStaffName} (HR). The assistant is paused until they hand the conversation back."
+            : "This conversation has been passed to HR — waiting for a colleague to pick it up. The assistant is paused.";
+
+    private string StaffLabel(SV_OPENAI_CHAT_HIST_DETL m)
+    {
+        string name = staffNames.TryGetValue(m.LINE_NO, out var n) && !string.IsNullOrEmpty(n) ? n : (m.CREA_BY ?? "HR");
+        return name + " · HR";
+    }
+
+    // On opening a conversation: pick up its handoff state (banner + polling) if a colleague has it.
+    private async Task SyncHandoffForCurrentChatAsync()
+    {
+        StopHandoffPolling();
+        handedOff = false;
+        handoffStatus = string.Empty;
+        handoffStaffName = string.Empty;
+        staffNames.Clear();
+        if (currentChat == null)
+        {
+            return;
+        }
+        handedOff = await RefreshHandoffStateAsync(currentChat);
+        if (handedOff)
+        {
+            StartHandoffPolling();
+        }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    // Asks the server whether this conversation is handed off, and for staff replies newer than the
+    // last message we already have. Returns the handoff state; on a hiccup it keeps the current one
+    // rather than flipping the window out of handoff mode.
+    private async Task<bool> RefreshHandoffStateAsync(SV_OPENAI_CHAT_HIST chat)
+    {
+        if (chat == null)
+        {
+            return false;
+        }
+        try
+        {
+            decimal after = SV_OPENAI_CHAT_HIST_DETL.GetMaxLineNo(currentChatMessages);
+            string url = $"Agent/GetHandoffUpdate/{Uri.EscapeDataString(chat.DOC_TYPE)}/{Uri.EscapeDataString(chat.DEPT_CODE)}/{Uri.EscapeDataString(chat.RUN_NO)}/{after}";
+            JObject upd = await Session.GetJsonAsync<JObject>(url);
+            if (upd == null || !ReferenceEquals(chat, currentChat))
+            {
+                return handedOff;   // no answer, or the user switched chats meanwhile
+            }
+
+            handoffStatus = upd["Status"]?.ToString() ?? string.Empty;
+            handoffStaffName = upd["TakenByName"]?.ToString() ?? string.Empty;
+
+            // Display names for every staff row (rows loaded with the conversation carry only a login id).
+            if (upd["StaffNames"] is JObject names)
+            {
+                foreach (var p in names)
+                {
+                    if (decimal.TryParse(p.Key, out var ln))
+                    {
+                        staffNames[ln] = p.Value?.ToString() ?? string.Empty;
+                    }
+                }
+            }
+
+            bool added = false;
+            if (upd["Messages"] is JArray rows)
+            {
+                foreach (var r in rows)
+                {
+                    decimal line = r["LINE_NO"]?.ToObject<decimal>() ?? 0;
+                    if (line == 0 || currentChatMessages.Any(m => m.LINE_NO == line))
+                    {
+                        continue;
+                    }
+                    DateTime? created = null;
+                    try { created = r["CREA_DATE"]?.ToObject<DateTime?>(); } catch { }
+                    currentChatMessages.Add(new SV_OPENAI_CHAT_HIST_DETL
+                    {
+                        COMP_CODE = chat.COMP_CODE,
+                        DOC_TYPE = chat.DOC_TYPE,
+                        DEPT_CODE = chat.DEPT_CODE,
+                        RUN_NO = chat.RUN_NO,
+                        LINE_NO = line,
+                        MESG_ROLE = r["MESG_ROLE"]?.ToString() ?? "Staff",
+                        MESG_CONT = r["MESG_CONT"]?.ToString() ?? string.Empty,
+                        CREA_BY = r["CREA_BY"]?.ToString(),
+                        CREA_DATE = created,
+                        TIME_LOG = DateTime.Now,
+                        Documents = new List<FileSearchInfo>()
+                    });
+                    staffNames[line] = r["StaffName"]?.ToString() ?? string.Empty;
+                    added = true;
+                }
+            }
+
+            bool nowHandedOff = upd["HandedOff"]?.ToObject<bool>() ?? false;
+            if (added || nowHandedOff != handedOff)
+            {
+                handedOff = nowHandedOff;
+                await InvokeAsync(StateHasChanged);
+                if (added)
+                {
+                    await ScrollChatToBottom();
+                }
+            }
+            return nowHandedOff;
+        }
+        catch
+        {
+            return handedOff;
+        }
+    }
+
+    private void StartHandoffPolling()
+    {
+        StopHandoffPolling();
+        handoffPollCts = new CancellationTokenSource();
+        _ = HandoffPollLoopAsync(currentChat, handoffPollCts.Token);
+    }
+
+    private void StopHandoffPolling()
+    {
+        try { handoffPollCts?.Cancel(); } catch { }
+        handoffPollCts?.Dispose();
+        handoffPollCts = null;
+    }
+
+    // Every few seconds while a chat is handed off: pull staff replies, and notice the hand-back.
+    private async Task HandoffPollLoopAsync(SV_OPENAI_CHAT_HIST chat, CancellationToken ct)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(HandoffPollSeconds));
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                if (!ReferenceEquals(chat, currentChat))
+                {
+                    return;   // the user opened another conversation; that one runs its own loop
+                }
+                bool still = await RefreshHandoffStateAsync(chat);
+                if (!still)
+                {
+                    // Handed back: the banner goes, and the assistant answers again from the next message.
+                    handedOff = false;
+                    await InvokeAsync(StateHasChanged);
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // stopped on purpose (chat switched, overlay closed)
+        }
+        catch
+        {
+            // a failed poll is not worth surfacing; the next open of the chat re-syncs
+        }
+    }
+
+    // ---- clickable options ----
+    // A reply that asks the user to pick from a few set answers ends with an invisible marker
+    // carrying a heading and the choices (server side: AzureOpenAIService.OptionsMarker, instructed
+    // to the model in AgentService.BuildSystemPrompt). The name is repeated here rather than shared
+    // because the constant lives in the API services assembly, which the browser doesn't reference.
+    //
+    //     <!--AIPAL_OPTIONS:Short question::First choice|Second choice-->
+    //
+    // The heading and its "::" are optional, so a marker that predates them still works.
+    //
+    // Read off the stored message rather than kept in a field, so reopening a conversation still
+    // offers the choices for the turn that's actually on screen. Only the LAST message counts:
+    // an older turn's choices are stale by the time they're back in view.
+    private static readonly System.Text.RegularExpressions.Regex OptionsRegex =
+        new System.Text.RegularExpressions.Regex("<!--AIPAL_OPTIONS:(.*?)-->",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+
+    // Marker stamped by AzureOpenAIService.RecordChangedMarker on a turn that WROTE to the record
+    // open behind this overlay; the payload is that screen's id, in clear. Name repeated here for
+    // the same reason as AIPAL_OPTIONS above — the constant lives in the API services assembly,
+    // which the browser doesn't reference.
+    //
+    //     <!--AIPAL_RECORD_CHANGED:SDA_RECREQPOSDETLPERM_R5-->
+    private static readonly System.Text.RegularExpressions.Regex RecordChangedRegex =
+        new System.Text.RegularExpressions.Regex("<!--AIPAL_RECORD_CHANGED:(.*?)-->",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+
+    private const int MaxOptions = 5;
+    private const string OptionsTitleSeparator = "::";
+
+    // The card the user closed with the X, as "<chat run no>|<message line no>". Keyed by both
+    // because LINE_NO restarts at 10 in every conversation — keyed on the line alone, dismissing
+    // one chat's choices would blank another chat's at the same line. Keying this way also means
+    // nothing has to be reset when the user switches, creates, or deletes a conversation.
+    private string dismissedOptionsKey = string.Empty;
+
+    // Always returned, with an empty Options list when there is nothing to offer — the caller
+    // checks the count. (A null return would be the obvious shape, but the project compiles with
+    // nullable reference types on, and "no choices" is not an error worth annotating around.)
+    private class AgentOptionSet
+    {
+        public string Key { get; set; } = string.Empty;
+        public string Title { get; set; } = string.Empty;
+        public List<string> Options { get; set; } = new List<string>();
+    }
+
+    private AgentOptionSet CurrentOptionSet()
+    {
+        var none = new AgentOptionSet();
+
+        var last = currentChatMessages.LastOrDefault();
+        if (WorkingHere || last == null || !(last.MESG_ROLE ?? string.Empty).Contains("Assistant"))
+        {
+            return none;
+        }
+
+        string key = $"{currentChat?.RUN_NO}|{last.LINE_NO}";
+        if (dismissedOptionsKey == key)
+        {
+            return none;
+        }
+
+        AgentOptionSet set = OptionsOf(last.MESG_CONT);
+        set.Key = set.Options.Count > 0 ? key : string.Empty;
+        return set;
+    }
+
+    // The choices a reply ends with (its AIPAL_OPTIONS marker), or none. Also what tells the agent's "done" card that the
+    // agent needs the user (26-Nov-2026).
+    private static AgentOptionSet OptionsOf(string html)
+    {
+        var none = new AgentOptionSet();
+
+        var match = OptionsRegex.Match(html ?? string.Empty);
+        if (!match.Success)
+        {
+            return none;
+        }
+
+        // Split the heading off the choices. IndexOf (not Split) so only the FIRST "::" separates
+        // them — a heading is a sentence and may well contain one of its own.
+        string payload = match.Groups[1].Value;
+        string title = string.Empty;
+        int split = payload.IndexOf(OptionsTitleSeparator, StringComparison.Ordinal);
+        if (split >= 0)
+        {
+            title = payload.Substring(0, split).Trim();
+            payload = payload.Substring(split + OptionsTitleSeparator.Length);
+        }
+
+        // Capped and trimmed here as well as in the prompt: the choices are model-authored, so the
+        // count and the lengths are a request rather than a guarantee, and a runaway list would
+        // push the message box off the screen.
+        List<string> choices = payload
+            .Split('|')
+            .Select(o => o.Trim())
+            .Where(o => o.Length > 0)
+            .Take(MaxOptions)
+            .ToList();
+
+        if (choices.Count == 0)
+        {
+            return none;
+        }
+
+        return new AgentOptionSet
+        {
+            // The card sits away from the reply that asked, so it always needs a heading; fall
+            // back when the model supplied none rather than showing an unexplained list.
+            Title = string.IsNullOrWhiteSpace(title) ? "Choose one" : title,
+            Options = choices
+        };
+    }
+
+    private void DismissOptions(string key)
+    {
+        dismissedOptionsKey = key;
+    }
+
+    // ---- copy / download a reply ----
+    // Replies are stored as HTML, which both features consume directly: chat.js renders it to
+    // plain text for the clipboard, and SQLDocGen/GenerateFile (the same endpoint the normal
+    // chatbot uses — Chat.razor) converts it to Word/PDF/Excel server-side.
+
+    private string downloadOptionsVisibleFor;   // LINE_NO of the message whose formats are open
+    private int downloadingFormat;              // 0 = idle, else the format being generated
+    private string downloadNotice;
+    private decimal? copiedLineNo;              // message currently showing the "copied" tick
+
+    // The Excel converter (SpreadsheetHelper.ConvertHtmlTableToExcel) extracts <table> elements and
+    // nothing else, so a prose reply produces a valid-but-EMPTY workbook with no error anywhere.
+    // Only offer the option when there's a table to put in it; Word and PDF handle prose fine.
+    private static bool HasTable(string html)
+    {
+        return !string.IsNullOrEmpty(html)
+            && html.IndexOf("<table", StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    // The .repx files a reply carries: each report card has one download link (ReportDesignPlugin.CardHtml).
+    private static readonly System.Text.RegularExpressions.Regex ReportLinkRegex = new System.Text.RegularExpressions.Regex(
+        "<a class=\"aipal-rpt-dl\" download=\"([^\"]*)\" href=\"data:[^;\"]*;base64,([A-Za-z0-9+/=]*)\"");
+
+    private static int ReportFileCount(string html)
+    {
+        if (string.IsNullOrEmpty(html) || !html.Contains("aipal-rpt-dl", StringComparison.Ordinal))
+        {
+            return 0;
+        }
+        return ReportLinkRegex.Matches(html).Count;
+    }
+
+    // One report: its .repx. Several: one zip, made in the browser (chat.js downloadZip) - the site's trimmed
+    // .NET has no zip support to rely on, and nothing has to go to the server again.
+    private async Task DownloadReports(SV_OPENAI_CHAT_HIST_DETL message)
+    {
+        if (ChatJS == null)
+        {
+            return;
+        }
+        downloadNotice = null;
+        var files = ReportLinkRegex.Matches(message.MESG_CONT ?? string.Empty)
+            .Select(m => new { name = System.Net.WebUtility.HtmlDecode(m.Groups[1].Value), data = m.Groups[2].Value })
+            .ToList();
+        try
+        {
+            if (files.Count == 1)
+            {
+                await ChatJS.InvokeVoidAsync("downloadFileFromBytes", files[0].name, Convert.FromBase64String(files[0].data));
+            }
+            else if (files.Count > 1)
+            {
+                await ChatJS.InvokeVoidAsync("downloadZip", $"redesigned_reports_{DateTime.Now:yyyyMMddHHmmss}.zip", files);
+            }
+        }
+        catch (Exception ex)
+        {
+            downloadNotice = "Download failed: " + ex.Message;
+        }
+    }
+
+    private void ToggleDownloadOptions(decimal lineNo)
+    {
+        // One panel open at a time; clicking the open one closes it.
+        string key = lineNo.ToString();
+        downloadNotice = null;
+        downloadOptionsVisibleFor = downloadOptionsVisibleFor == key ? null : key;
+    }
+
+    private async Task CopyMessage(SV_OPENAI_CHAT_HIST_DETL message)
+    {
+        if (ChatJS == null)
+        {
+            return;
+        }
+
+        bool copied = false;
+        try
+        {
+            copied = await ChatJS.InvokeAsync<bool>("copyMessageText", message.MESG_CONT);
+        }
+        catch
+        {
+            // Stale cached chat.js (no copyMessageText yet) — leave the button untouched
+            // rather than claiming a copy that didn't happen.
+        }
+
+        if (!copied)
+        {
+            return;
+        }
+
+        // Swap the icon to a tick briefly, then back. Guarded on re-read because the user may
+        // have copied a different message while this was waiting.
+        copiedLineNo = message.LINE_NO;
+        await InvokeAsync(StateHasChanged);
+        await Task.Delay(1500);
+        if (copiedLineNo == message.LINE_NO)
+        {
+            copiedLineNo = null;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task GenerateAndDownload(int format, string messageHtml)
+    {
+        if (downloadingFormat != 0 || ChatJS == null)
+        {
+            return;
+        }
+
+        string extension = format switch
+        {
+            1 => "docx",
+            2 => "pdf",
+            3 => "xlsx",
+            _ => "docx"
+        };
+
+        downloadingFormat = format;
+        downloadNotice = null;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            JObject postData = new JObject
+            {
+                ["format"] = format,
+                ["data"] = messageHtml
+            };
+
+            byte[] fileBytes = await Session.PostJsonAsync<byte[]>("SQLDocGen/GenerateFile", postData);
+            if (fileBytes == null || fileBytes.Length == 0)
+            {
+                downloadNotice = "The document could not be generated.";
+            }
+            else
+            {
+                await ChatJS.InvokeVoidAsync("downloadFileFromBytes",
+                    $"agent_chat_{DateTime.Now:yyyyMMddHHmmss}.{extension}", fileBytes);
+            }
+        }
+        catch (Exception ex)
+        {
+            downloadNotice = "Download failed: " + ex.Message;
+        }
+        finally
+        {
+            downloadingFormat = 0;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    // ---- whole-conversation export (⋮ menu) ----
+
+    private int exportingFormat;   // 0 = idle, else the format being generated
+    private string exportNotice;
+
+    private async Task ExportConversation(int format)
+    {
+        if (exportingFormat != 0 || ChatJS == null || currentChatMessages.Count == 0)
+        {
+            return;
+        }
+
+        exportingFormat = format;
+        exportNotice = null;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            string html = BuildConversationHtml();
+            string baseName = $"{SafeFileName(currentChat?.CHAT_TOPIC)}_{DateTime.Now:yyyyMMddHHmmss}";
+
+            if (format == 4)
+            {
+                // Plain text is a browser-only job — chat.js renders the HTML and saves innerText,
+                // so this never reaches the server or DevExpress. (4 is a client-side format code;
+                // SQLDocGen/GenerateFile only knows 1/2/3.)
+                await ChatJS.InvokeVoidAsync("downloadTextFromHtml", $"{baseName}.txt", html);
+                CloseMoreMenu();
+            }
+            else
+            {
+                JObject postData = new JObject
+                {
+                    ["format"] = format,
+                    ["data"] = html
+                };
+
+                byte[] fileBytes = await Session.PostJsonAsync<byte[]>("SQLDocGen/GenerateFile", postData);
+                if (fileBytes == null || fileBytes.Length == 0)
+                {
+                    exportNotice = "The document could not be generated.";
+                }
+                else
+                {
+                    await ChatJS.InvokeVoidAsync("downloadFileFromBytes",
+                        $"{baseName}.{(format == 2 ? "pdf" : "docx")}", fileBytes);
+                    CloseMoreMenu();   // the browser's own download indicator is the confirmation
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            exportNotice = "Export failed: " + ex.Message;
+        }
+        finally
+        {
+            exportingFormat = 0;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    // Stitches the loaded conversation into one HTML document for the converter. Message bodies
+    // are already HTML (they're rendered raw as MarkupString), so they drop straight in; only the
+    // headings built here need encoding. Attachments are named rather than embedded — see below.
+    private string BuildConversationHtml()
+    {
+        var sb = new System.Text.StringBuilder();
+
+        sb.Append($"<h2>{System.Net.WebUtility.HtmlEncode(displayName)}</h2>");
+        if (!string.IsNullOrWhiteSpace(currentChat?.CHAT_TOPIC))
+        {
+            sb.Append($"<p><i>{System.Net.WebUtility.HtmlEncode(currentChat.CHAT_TOPIC)}</i></p>");
+        }
+        sb.Append($"<p><i>Exported {DateTime.Now:dd MMM yyyy HH:mm}</i></p><hr/>");
+
+        foreach (var m in currentChatMessages)
+        {
+            string who = m.MESG_ROLE == "User" ? Session.UserID : displayName;
+            sb.Append($"<p><b>{System.Net.WebUtility.HtmlEncode(who)}</b> &middot; {m.CREA_DATE:dd MMM yyyy HH:mm}</p>");
+
+            // Attachments are NAMED, not embedded. Base64 inflates by ~33% and uploads are capped at
+            // 10 MB each, so embedding could push a multi-image chat past 40 MB in a single POST to
+            // SQLDocGen/GenerateFile. A plain-text export can't carry an image at all, so a named
+            // marker is also the only representation all three formats share. Listed before the
+            // message body, matching the order the bubbles render them in.
+            if (m.Documents != null)
+            {
+                foreach (FileSearchInfo doc in m.Documents)
+                {
+                    string kind = (doc.FileType ?? string.Empty).Contains("image") ? "Image" : "Attachment";
+                    sb.Append($"<p><i>[{kind}: {System.Net.WebUtility.HtmlEncode(doc.FileName)}]</i></p>");
+                }
+            }
+
+            sb.Append(m.MESG_CONT);
+            sb.Append("<hr/>");
+        }
+
+        return sb.ToString();
+    }
+
+    // Chat topics are free text (taken from the user's first message), so they can carry
+    // characters Windows rejects in a filename.
+    private static string SafeFileName(string topic)
+    {
+        if (string.IsNullOrWhiteSpace(topic) || topic == "New Chat")
+        {
+            return "agent_chat";
+        }
+
+        foreach (char c in Path.GetInvalidFileNameChars())
+        {
+            topic = topic.Replace(c, '_');
+        }
+        topic = topic.Trim();
+
+        return topic.Length > 60 ? topic.Substring(0, 60) : topic;
+    }
+
+    // ---- helpers ----
+
+    private SV_OPENAI_CHAT_HIST_DETL MakeMessage(string role, string content, decimal lineNo)
+    {
+        return MakeMessage(role, content, lineNo, currentChat);
+    }
+
+    // For a given conversation: the agent's answer goes to the one it was asked in, even when another is on screen now.
+    private SV_OPENAI_CHAT_HIST_DETL MakeMessage(string role, string content, decimal lineNo, SV_OPENAI_CHAT_HIST chat)
+    {
+        return new SV_OPENAI_CHAT_HIST_DETL
+        {
+            COMP_CODE = chat.COMP_CODE,
+            DOC_TYPE = chat.DOC_TYPE,
+            DEPT_CODE = chat.DEPT_CODE,
+            RUN_NO = chat.RUN_NO,
+            LINE_NO = lineNo,
+            CREA_DATE = DateTime.Now,
+            CREA_BY = role == "User" ? Session.UserID : "Assistant",
+            TIME_LOG = DateTime.Now,
+            USER_LOG = Session.UserID,
+            MESG_ROLE = role,
+            MESG_CONT = content,
+            Documents = new List<FileSearchInfo>()
+        };
+    }
+
+    private async Task<SV_OPENAI_CHAT_HIST> CreateNewChat()
+    {
+        string newRunNo = await GenerateRunNo(Session.CompCode, "AIH", selectedAgent.Dept);
+
+        var chat = new SV_OPENAI_CHAT_HIST
+        {
+            COMP_CODE = Session.CompCode,
+            DOC_TYPE = "AIH",
+            DEPT_CODE = selectedAgent.Dept,
+            RUN_NO = newRunNo,
+            USER_ID = Session.UserID,
+            CHAT_BOT_VER = $"{selectedAgent.Doc} {selectedAgent.Dept} {selectedAgent.Run}",
+            CHAT_TOPIC = "New Chat",
+            CHAT_DESC = string.IsNullOrEmpty(displayName) ? "Agent chat" : ("Chat with " + displayName),
+            REF_DOC_TYPE = selectedAgent.Doc,
+            REF_DEPT_CODE = selectedAgent.Dept,
+            REF_RUN_NO = selectedAgent.Run,
+            CREA_BY = Session.UserID,
+            USER_LOG = Session.UserID,
+            CREA_DATE = DateTime.Now,
+            TIME_LOG = DateTime.Now,
+            DETAILS = new List<SV_OPENAI_CHAT_HIST_DETL>()
+        };
+        await AddNewChat(chat);
+
+        var greeting = new SV_OPENAI_CHAT_HIST_DETL
+        {
+            COMP_CODE = chat.COMP_CODE,
+            DOC_TYPE = chat.DOC_TYPE,
+            DEPT_CODE = chat.DEPT_CODE,
+            RUN_NO = chat.RUN_NO,
+            LINE_NO = 10,
+            CREA_DATE = DateTime.Now,
+            CREA_BY = "Assistant",
+            TIME_LOG = DateTime.Now,
+            USER_LOG = Session.UserID,
+            MESG_ROLE = "Assistant",
+            MESG_CONT = $"Hello! I'm {displayName}. How can I help?",
+            Documents = new List<FileSearchInfo>()
+        };
+        chat.DETAILS.Add(greeting);
+        await AddNewChatMessage(greeting);
+
+        return chat;
+    }
+
+    private async Task<List<SV_OPENAI_CHAT_HIST>> GetAllChatHist()
+    {
+        string ver = $"{selectedAgent.Doc} {selectedAgent.Dept} {selectedAgent.Run}";
+        string url = $"ChatApp/GetAllChatHistory/{Uri.EscapeDataString(ver)}/{Uri.EscapeDataString(Session.UserID)}/false/false";
+        JArray resp = await Session.GetJsonAsync<JArray>(url);
+        return resp?.ToObject<List<SV_OPENAI_CHAT_HIST>>() ?? new List<SV_OPENAI_CHAT_HIST>();
+    }
+
+    private async Task<List<SV_OPENAI_CHAT_HIST_DETL>> GetChatHistDetl(string chatRunNo)
+    {
+        JArray resp = await Session.GetJsonAsync<JArray>($"ChatApp/GetChatHistDetl/{Uri.EscapeDataString(chatRunNo)}");
+        return resp?.ToObject<List<SV_OPENAI_CHAT_HIST_DETL>>() ?? new List<SV_OPENAI_CHAT_HIST_DETL>();
+    }
+
+    private async Task<string> GenerateRunNo(string comp, string doc, string dept)
+    {
+        string url = $"ChatApp/GenRunNo/{Uri.EscapeDataString(comp)}/{Uri.EscapeDataString(doc)}/{Uri.EscapeDataString(dept)}";
+        return await Session.GetJsonAsync<string>(url);
+    }
+
+    private async Task AddNewChat(SV_OPENAI_CHAT_HIST chat)
+    {
+        await Session.PostJsonAsync<string>("ChatApp/AddChatHistory", chat);
+    }
+
+    // True only when the API confirmed the save (it answers with a confirmation text). A failed
+    // save - for example a line-number clash with a staff reply written in the same instant -
+    // comes back as null and must never be treated as success.
+    private async Task<bool> AddNewChatMessage(SV_OPENAI_CHAT_HIST_DETL msg)
+    {
+        string result = await Session.PostJsonAsync<string>("ChatApp/AddChatHistoryDetail", msg);
+        return !string.IsNullOrEmpty(result);
+    }
+
+    // Sends a header-only copy: DETAILS carries every message (uploads ride along as
+    // base64 on the messages), which would bloat a topic/desc-only update enormously.
+    private async Task UpdateChatHeader(SV_OPENAI_CHAT_HIST chat)
+    {
+        var slim = new SV_OPENAI_CHAT_HIST
+        {
+            COMP_CODE = chat.COMP_CODE,
+            DOC_TYPE = chat.DOC_TYPE,
+            DEPT_CODE = chat.DEPT_CODE,
+            RUN_NO = chat.RUN_NO,
+            USER_ID = chat.USER_ID,
+            CHAT_BOT_VER = chat.CHAT_BOT_VER,
+            CHAT_TOPIC = chat.CHAT_TOPIC,
+            CHAT_DESC = chat.CHAT_DESC,
+            REF_DOC_TYPE = chat.REF_DOC_TYPE,
+            REF_DEPT_CODE = chat.REF_DEPT_CODE,
+            REF_RUN_NO = chat.REF_RUN_NO,
+            CREA_BY = chat.CREA_BY,
+            CREA_DATE = chat.CREA_DATE,
+            USER_LOG = chat.USER_LOG,
+            TIME_LOG = chat.TIME_LOG
+        };
+        await Session.PutJsonAsync<string>("ChatApp/UpdateChatHistory", slim);
+    }
+
+    // Plain-text preview for the history list: strips tags (messages are stored as HTML),
+    // collapses whitespace, truncates with an ellipsis.
+    private static string ToSnippet(string s, int max)
+    {
+        if (string.IsNullOrWhiteSpace(s))
+        {
+            return string.Empty;
+        }
+        s = System.Text.RegularExpressions.Regex.Replace(s, "<[^>]+>", " ");
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"\s+", " ").Trim();
+        return s.Length <= max ? s : s.Substring(0, max - 1) + "…";
+    }
+
+    private static string BubbleStyle(SV_OPENAI_CHAT_HIST_DETL m)
+    {
+        return BubbleStyle(m.MESG_ROLE);
+    }
+
+    private static string BubbleStyle(string role)
+    {
+        string common = "padding: 12px 16px; border-radius: 18px; display: inline-block; margin-bottom: 16px; max-width: 80%; overflow-x: auto; flex-shrink: 0;";
+        if (role == "User")
+        {
+            return common + " color: #fff; background: linear-gradient(to right, #3965e9, #3331ee); align-self: flex-end;";
+        }
+        if (role == "Staff")
+        {
+            // An HR colleague's reply during a handoff — same side as the assistant, its own colour.
+            return common + " background-color: #f4dff7; align-self: flex-start;";
+        }
+        return common + " background-color: #f4f4f4; align-self: flex-start;";
+    }
+
+    // (Screen-context parsing lives in ActiveScreenContext — shared with Chat.razor.)
+
+    // The conversation a launch asks for (23-Nov-2026): "AgentId:c|d|dp|r|Chat:<run>" -> chatRun = <run>, and the launch
+    // without it (what TryParseAgentId reads); none -> null and the launch as it is.
+    private string requestedChatRun;
+
+    private static string TakeChatRun(string parameter, out string chatRun)
+    {
+        chatRun = null;
+        if (string.IsNullOrEmpty(parameter))
+        {
+            return parameter;
+        }
+        const string marker = "|Chat:";
+        int at = parameter.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (at < 0)
+        {
+            return parameter;
+        }
+        string run = parameter.Substring(at + marker.Length).Trim();
+        chatRun = run.Length > 0 ? run : null;
+        return parameter.Substring(0, at);
+    }
+
+    private static bool TryParseAgentId(string parameter, out string comp, out string doc, out string dept, out string run)
+    {
+        comp = doc = dept = run = null;
+        if (string.IsNullOrEmpty(parameter))
+        {
+            return false;
+        }
+
+        string value = parameter;
+        const string prefix = "AgentId:";
+        int idx = value.IndexOf(prefix, StringComparison.OrdinalIgnoreCase);
+        if (idx >= 0)
+        {
+            value = value.Substring(idx + prefix.Length);
+        }
+
+        string[] parts = value.Split('|');
+        if (parts.Length != 4)
+        {
+            return false;
+        }
+
+        comp = parts[0].Trim();
+        doc = parts[1].Trim();
+        dept = parts[2].Trim();
+        run = parts[3].Trim();
+
+        return !(string.IsNullOrEmpty(comp) || string.IsNullOrEmpty(doc)
+              || string.IsNullOrEmpty(dept) || string.IsNullOrEmpty(run));
+    }
+
+    // ---- "Save as house style" under a design template (ReportDesignPlugin's template card) ----
+    // The card is HTML inside a reply, so its button can't call Blazor itself: chat.js asks "this changes it for
+    // everyone" first, then calls this through the reference handed over in OnInitializedAsync (setAgentChat).
+    private DotNetObjectReference<ChatAgent> agentChatRef;
+
+    [JSInvokable]
+    public async Task<string> SaveDesignTemplate(string name, string hash)
+    {
+        if (selectedAgent == null || currentChat == null)
+        {
+            return new JObject { ["ok"] = false, ["message"] = "Open the agent's chat first, then try again." }.ToString(Newtonsoft.Json.Formatting.None);
+        }
+        try
+        {
+            JObject req = new JObject
+            {
+                ["COMP_CODE"] = selectedAgent.Comp,
+                ["DOC_TYPE"] = selectedAgent.Doc,
+                ["DEPT_CODE"] = selectedAgent.Dept,
+                ["RUN_NO"] = selectedAgent.Run,
+                ["Conversation"] = new JObject
+                {
+                    ["DocType"] = currentChat.DOC_TYPE,
+                    ["DeptCode"] = currentChat.DEPT_CODE,
+                    ["RunNo"] = currentChat.RUN_NO
+                },
+                ["Name"] = name ?? string.Empty,
+                ["Hash"] = hash ?? string.Empty
+            };
+            JObject resp = await Session.PostJsonAsync<JObject>("Agent/SaveReportTemplate", req);
+            return (resp ?? new JObject { ["ok"] = false, ["message"] = "The server did not answer. Please try again." }).ToString(Newtonsoft.Json.Formatting.None);
+        }
+        catch (Exception ex)
+        {
+            return new JObject { ["ok"] = false, ["message"] = "It could not be saved: " + ex.Message }.ToString(Newtonsoft.Json.Formatting.None);
+        }
+    }
+
+    // "Use this look" under "show me the looks" (ReportDesignPlugin.LooksHtml): chat.js sends the tile's words as the
+    // user's message, as the choice buttons over the message box do. Only those words: a reply's HTML can't make the
+    // chat say anything else.
+    private static readonly System.Text.RegularExpressions.Regex LookChoiceRegex =
+        new System.Text.RegularExpressions.Regex("^Use the (Classic|Minimal|Banded|Soft) look$");
+
+    [JSInvokable]
+    public Task<bool> SendChoice(string text)
+    {
+        string t = (text ?? string.Empty).Trim();
+        if (!LookChoiceRegex.IsMatch(t) || selectedAgent == null || currentChat == null || waitingResponse || AgentDockState.Busy)
+        {
+            return Task.FromResult(false);
+        }
+        _ = InvokeAsync(() => SendMessage(t));
+        return Task.FromResult(true);
+    }
+
+    // ---- "Edit or ask on the picture" (6-Nov-2026, option C of the interactive preview) ----
+    // chat.js opens a report version's picture big, with its parts to click and a toolbar of quick changes. These do the
+    // server's part - Agent/ReportEditPicture and Agent/ReportEditSave, no AI - and the chat's: Done shows and saves the
+    // reply with the new version, Ask sends the user's words with the part pointed out. Each answers JSON for chat.js.
+
+    private JObject ReportEditRequest(string lineNo, string report, int version, string edits)
+    {
+        JArray list;
+        try { list = JArray.Parse(string.IsNullOrWhiteSpace(edits) ? "[]" : edits); }
+        catch { list = new JArray(); }
+        return new JObject
+        {
+            ["COMP_CODE"] = selectedAgent.Comp,
+            ["DOC_TYPE"] = selectedAgent.Doc,
+            ["DEPT_CODE"] = selectedAgent.Dept,
+            ["RUN_NO"] = selectedAgent.Run,
+            ["Conversation"] = new JObject
+            {
+                ["DocType"] = currentChat.DOC_TYPE,
+                ["DeptCode"] = currentChat.DEPT_CODE,
+                ["RunNo"] = currentChat.RUN_NO
+            },
+            ["LineNo"] = lineNo ?? string.Empty,
+            ["Report"] = report ?? string.Empty,
+            ["Version"] = version,
+            ["Edits"] = list
+        };
+    }
+
+    private static string EditAnswer(bool ok, string message)
+    {
+        return new JObject { ["ok"] = ok, ["message"] = message }.ToString(Newtonsoft.Json.Formatting.None);
+    }
+
+    // The picture to edit on, with the user's quick changes so far: { ok, image, parts, palette, ... } or { ok, message }.
+    [JSInvokable]
+    public async Task<string> ReportEditPicture(string lineNo, string report, int version, string edits)
+    {
+        if (selectedAgent == null || currentChat == null)
+        {
+            return EditAnswer(false, "Open the agent's chat first, then try again.");
+        }
+        try
+        {
+            JObject resp = await Session.PostJsonAsync<JObject>("Agent/ReportEditPicture", ReportEditRequest(lineNo, report, version, edits));
+            return resp == null ? EditAnswer(false, "The server did not answer. Please try again.") : resp.ToString(Newtonsoft.Json.Formatting.None);
+        }
+        catch (Exception ex)
+        {
+            return EditAnswer(false, "The picture could not be loaded: " + ex.Message);
+        }
+    }
+
+    // Done: the quick changes saved as the next version - the reply (words, card, marker) shown and stored like the agent's.
+    [JSInvokable]
+    public async Task<string> ReportEditSave(string lineNo, string report, int version, string edits)
+    {
+        if (selectedAgent == null || currentChat == null)
+        {
+            return EditAnswer(false, "Open the agent's chat first, then try again.");
+        }
+        if (waitingResponse || AgentDockState.Busy)
+        {
+            return EditAnswer(false, "The agent is still answering. Press Done again once it has.");
+        }
+        if (handedOff)
+        {
+            return EditAnswer(false, "A colleague has this chat now, so changes can't be saved here.");
+        }
+        var chat = currentChat;
+        JObject resp;
+        try
+        {
+            resp = await Session.PostJsonAsync<JObject>("Agent/ReportEditSave", ReportEditRequest(lineNo, report, version, edits));
+        }
+        catch (Exception ex)
+        {
+            return EditAnswer(false, "Your changes could not be saved: " + ex.Message);
+        }
+        if (resp == null || resp["ok"]?.ToObject<bool>() != true || string.IsNullOrEmpty(resp["html"]?.ToString()))
+        {
+            return EditAnswer(false, resp?["message"]?.ToString() ?? "The server did not answer. Please try again.");
+        }
+        if (chat != currentChat)
+        {
+            return EditAnswer(false, "The chat changed while saving. Open it again to see the new version.");
+        }
+        string html = resp["html"].ToString();
+        var asstMsg = MakeMessage("Assistant", html, SV_OPENAI_CHAT_HIST_DETL.GetMaxLineNo(currentChatMessages) + 10);
+        currentChatMessages.Add(asstMsg);
+        thoughtNotes[NoteKey(asstMsg)] = "Edited by you · no AI";
+        await InvokeAsync(StateHasChanged);
+        await ScrollChatToBottom();
+        bool saved = await AddNewChatMessage(asstMsg);
+        if (!saved)
+        {
+            // another message took that line number in the same instant: number it again, once
+            asstMsg.LINE_NO = SV_OPENAI_CHAT_HIST_DETL.GetMaxLineNo(currentChatMessages) + 10;
+            saved = await AddNewChatMessage(asstMsg);
+        }
+        if (!saved)
+        {
+            currentChatMessages.Remove(asstMsg);
+            await InvokeAsync(StateHasChanged);
+            return EditAnswer(false, "The new version could not be stored in the chat. Please press Done again.");
+        }
+        chat.CHAT_DESC = ToSnippet(html, 80);
+        chat.TIME_LOG = DateTime.Now;
+        try
+        {
+            await UpdateChatHeader(chat);
+        }
+        catch { /* cosmetic — the version itself is already saved */ }
+        return EditAnswer(true, "Saved as version " + resp["version"]);
+    }
+
+    // Ask the agent: the user's words go to the chat as their message, with the part they pointed at (and "with my changes
+    // on the picture" when they made quick changes first) shown as chips; the agent's next version builds on those changes.
+    [JSInvokable]
+    public Task<string> ReportEditAsk(string lineNo, string report, int version, string edits, string part, string ids, string text)
+    {
+        string words = (text ?? string.Empty).Trim();
+        if (selectedAgent == null || currentChat == null)
+        {
+            return Task.FromResult(EditAnswer(false, "Open the agent's chat first, then try again."));
+        }
+        if (words.Length == 0)
+        {
+            return Task.FromResult(EditAnswer(false, "Type what the agent should change first."));
+        }
+        if (waitingResponse || AgentDockState.Busy)
+        {
+            return Task.FromResult(EditAnswer(false, "The agent is still answering. Ask again once it has."));
+        }
+        JObject req = ReportEditRequest(lineNo, report, version, edits);
+        JArray idList;
+        try { idList = JArray.Parse(string.IsNullOrWhiteSpace(ids) ? "[]" : ids); }
+        catch { idList = new JArray(); }
+        string partName = (part ?? string.Empty).Trim();
+        var point = new JObject { ["Report"] = report ?? string.Empty, ["Version"] = version, ["Part"] = partName, ["Ids"] = idList, ["Edits"] = req["Edits"] };
+        bool quick = ((JArray)req["Edits"]).Count > 0;
+        string chips = "<span class=\"aipal-chips\" style=\"display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;\">" +
+                       EditChip("👆 " + partName) + (quick ? EditChip("✎ with my changes on the picture") : string.Empty) + "</span>";
+        _ = InvokeAsync(() => SendMessage(words, point, chips));
+        return Task.FromResult(EditAnswer(true, null));
+    }
+
+    private static string EditChip(string text)
+    {
+        return "<span style=\"display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#0f548c;background:#fff;border:1px solid #c7dcf2;border-radius:999px;padding:2px 9px;\">" +
+               System.Net.WebUtility.HtmlEncode(text) + "</span>";
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        AiChatUiService.OnChange -= HandleUiChange;
+        AgentDockState.Changed -= HandleDockChange;
+        AgentDockState.Restored -= HandleRestored;
+        // A request still on the way keeps going (its answer is saved and the tab says so); it can still be stopped from
+        // the tab until it ends (EndRun lets go then).
+        if (run == null)
+        {
+            AgentDockState.StopRequested -= StopFromDock;
+        }
+        StopHandoffPolling();
+        agentChatRef?.Dispose();
+    }
+}

@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{582EC7C8-7169-4428-BDF9-C354F5375892}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <AppDesignerFolder>Properties</AppDesignerFolder>
+    <RootNamespace>Mecwise.HR.Labelling.Server</RootNamespace>
+    <AssemblyName>Mecwise.HR.Labelling.Server</AssemblyName>
+    <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
+    <FileAlignment>512</FileAlignment>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Dapper">
+      <HintPath>..\References\Dapper.dll</HintPath>
+    </Reference>
+    <Reference Include="ePlatform.CommonClasses">
+      <HintPath>..\References\ePlatform.CommonClasses.dll</HintPath>
+    </Reference>
+    <Reference Include="ePlatform.EpfBase">
+      <HintPath>..\References\ePlatform.EpfBase.dll</HintPath>
+    </Reference>
+    <Reference Include="ePlatform.EpfBO">
+      <HintPath>..\References\ePlatform.EpfBO.dll</HintPath>
+    </Reference>
+    <Reference Include="ePlatform.EpfObjects">
+      <HintPath>..\References\ePlatform.EpfObjects.dll</HintPath>
+    </Reference>
+    <Reference Include="ePlatform.FileAccess">
+      <HintPath>..\References\ePlatform.FileAccess.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor">
+      <HintPath>..\References\MecWise.Blazor.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Api">
+      <HintPath>..\References\MecWise.Blazor.Api.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Api.Client">
+      <HintPath>..\References\MecWise.Blazor.Api.Client.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Api.DataAccess">
+      <HintPath>..\References\MecWise.Blazor.Api.DataAccess.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Api.Filters">
+      <HintPath>..\References\MecWise.Blazor.Api.Filters.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Api.Repositories">
+      <HintPath>..\References\MecWise.Blazor.Api.Repositories.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Api.Services">
+      <HintPath>..\References\MecWise.Blazor.Api.Services.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Api.WorkflowServer">
+      <HintPath>..\References\MecWise.Blazor.Api.WorkflowServer.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Common">
+      <HintPath>..\References\MecWise.Blazor.Common.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Components">
+      <HintPath>..\References\MecWise.Blazor.Components.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Entities">
+      <HintPath>..\References\MecWise.Blazor.Entities.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Host">
+      <HintPath>..\References\MecWise.Blazor.Host.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Utilities.Client">
+      <HintPath>..\References\MecWise.Blazor.Utilities.Client.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Workflow">
+      <HintPath>..\References\MecWise.Blazor.Workflow.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Blazor.Workflow.Client">
+      <HintPath>..\References\MecWise.Blazor.Workflow.Client.dll</HintPath>
+    </Reference>
+    <Reference Include="Mecwise.Messenger.CommonClasses">
+      <HintPath>..\References\Mecwise.Messenger.CommonClasses.dll</HintPath>
+    </Reference>
+    <Reference Include="Mecwise.Messenger.Entities">
+      <HintPath>..\References\Mecwise.Messenger.Entities.dll</HintPath>
+    </Reference>
+    <Reference Include="Mecwise.Messenger.Service">
+      <HintPath>..\References\Mecwise.Messenger.Service.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.ReportBase">
+      <HintPath>..\References\MecWise.ReportBase.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.ReportProvider">
+      <HintPath>..\References\MecWise.ReportProvider.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.ReportWeb">
+      <HintPath>..\References\MecWise.ReportWeb.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Security">
+      <HintPath>..\References\MecWise.Security.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Security.BO.Client">
+      <HintPath>..\References\MecWise.Security.BO.Client.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.ServiceBaseV5">
+      <HintPath>..\References\MecWise.ServiceBaseV5.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.Utilities.BO.Client">
+      <HintPath>..\References\MecWise.Utilities.BO.Client.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.UtilitiesCommon">
+      <HintPath>..\References\MecWise.UtilitiesCommon.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.WorkflowCommon">
+      <HintPath>..\References\MecWise.WorkflowCommon.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.WorkflowServer.BO.Client">
+      <HintPath>..\References\MecWise.WorkflowServer.BO.Client.dll</HintPath>
+    </Reference>
+    <Reference Include="MecWise.XtraReportCommon">
+      <HintPath>..\References\MecWise.XtraReportCommon.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.AspNetCore.Components">
+      <HintPath>..\References\Microsoft.AspNetCore.Components.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.JSInterop">
+      <HintPath>..\References\Microsoft.JSInterop.dll</HintPath>
+    </Reference>
+    <Reference Include="Newtonsoft.Json, Version=13.0.0.0, Culture=neutral, PublicKeyToken=30ad4fe6b2a6aeed, processorArchitecture=MSIL">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>..\References\Newtonsoft.Json.dll</HintPath>
+    </Reference>
+    <Reference Include="OCRTools">
+      <HintPath>..\References\OCRTools.dll</HintPath>
+    </Reference>
+    <!-- The site's own SkiaSharp (copied from APIServices\bin), used to shrink the full photo and read tiles. Not copied
+         to the output: the API already ships it, with its native libSkiaSharp.dll. -->
+    <Reference Include="SkiaSharp">
+      <HintPath>..\References\SkiaSharp.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <!-- Needed to compile against SkiaSharp (its Span overloads); also already in APIServices\bin. -->
+    <Reference Include="System.Memory">
+      <HintPath>..\References\System.Memory.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="System" />
+    <!-- The cloud settings (appSettings STORAGE.TRAINING.ACC.CONNECT and STORAGE.TRAINING.CONTAINER) for the import from the cloud. -->
+    <Reference Include="System.Configuration" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Web" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Data.DataSetExtensions" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.Data" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Xml" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="LABELLING_BLZ.cs" />
+    <Compile Include="LABELLING_BLZ_CLOUD.cs" />
+    <Compile Include="LABELLING_BLZ_TRAIN.cs" />
+    <Compile Include="LABELLING_BLZ_PHOTOS.cs" />
+    <Compile Include="LABELLING_BLZ_MODELS.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

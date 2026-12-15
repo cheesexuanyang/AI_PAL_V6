@@ -1,0 +1,1148 @@
+@implements IDialogContentComponent<AdminPanelModel>
+
+@using System.Collections.Generic;
+@using System.Diagnostics;
+@using System.IO
+@using System.Text;
+@using Microsoft.Extensions.Configuration
+@using Microsoft.Fast.Components.FluentUI
+@using MecWise.Blazor.ChatApp.Models
+@using MecWise.Blazor.ChatApp.Dialogs;
+@using MecWise.Blazor.ChatApp.Dialogs.Models;
+@using Microsoft.AspNetCore.Components.Web;
+@using MecWise.Blazor.Common;
+@using Microsoft.JSInterop
+@using Newtonsoft.Json.Linq;
+@using MecWise.Blazor.Entities.ChatApp;
+@using System.Text.RegularExpressions
+@inject IJSRuntime JS
+@inject IDialogService DialogService
+@inject IMessageService MessageService
+@inject SessionState Session;
+@inherits Microsoft.AspNetCore.Components.ComponentBase
+
+<FluentDialogBody style="display: flex; flex-direction: column; gap: 20px; height: 100%; font-size:{fontSize};">
+    <h3 style="text-align: center;">Admin Panel</h3>
+
+    <!-- FluentTabs -->
+    <FluentTabs @bind-ActiveTabId="activeTabId">
+        <FluentTab Id="keysTab">
+            <Header>
+                <FluentIcon Value="@(new Icons.Regular.Size16.Key())" />
+                Chatbot Keys
+            </Header>
+            <Content>
+                <div style="display: flex; flex-direction: column; gap: 15px; padding: 10px;">
+
+                    <!-- Refresh Button -->
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <p style="font-style: italic; color: gray; margin: 0;">Manage OpenAI model versions.</p>
+                        <FluentButton @onclick="LoadOpenAIModels" Appearance="Appearance.Outline">
+                            <FluentIcon Value="@(new Icons.Regular.Size16.ArrowClockwise())" /> Refresh
+                        </FluentButton>
+                    </div>
+
+                    <!-- Show models only if there are any -->
+                    @if (OpenAIModels.Any())
+                    {
+                        <ul style="list-style: none; padding: 0; width: 60vw;">
+                            @foreach (var model in OpenAIModels)
+                            {
+                                <li style="display: flex; flex-direction: column; margin-bottom: 10px; padding: 10px; border: 1px solid #ddd; border-radius: 5px; background: #f9f9f9;">
+                                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                                        <div>
+                                            <span style="font-weight: bold;">@model.MDL_NAME</span>
+                                            <br />
+                                            <span style="font-size: 0.85rem; color: #666;">@model.DEPL_NAME</span>
+                                            <br />
+                                            <span style="font-size: 0.75rem; color: gray;">Created: @model.CREA_DATE.ToString("yyyy-MM-dd HH:mm:ss")</span>
+                                        </div>
+                                        <div style="display: flex; gap: 10px;">
+                                            <FluentButton @onclick="() => ShowEditModelDialog(model)" Appearance="Appearance.Outline">
+                                                <FluentIcon Value="@(new Icons.Regular.Size16.Edit())" />
+                                            </FluentButton>
+                                            <FluentButton @onclick="() => DeleteModel(model)" Appearance="Appearance.Stealth">
+                                                <FluentIcon Value="@(new Icons.Regular.Size16.Delete())" />
+                                            </FluentButton>
+                                        </div>
+                                    </div>
+                                </li>
+                            }
+                        </ul>
+                    }
+                    else
+                    {
+                        <p style="text-align: center; color: gray;">No OpenAI models found.</p>
+                    }
+
+                    <!-- Add New Model Button -->
+                    <div style="margin-top: 10px; text-align: center;">
+                        <FluentButton @onclick="ShowAddModelDialog" Appearance="Appearance.Accent">
+                            <FluentIcon Value="@(new Icons.Regular.Size16.Add())" /> Add New Model
+                        </FluentButton>
+                    </div>
+                </div>
+            </Content>
+        </FluentTab>
+
+
+
+        <!-- Datasources Tab -->
+        <FluentTab Id="datasourcesTab">
+            <Header>
+                <FluentIcon Value="@(new Icons.Regular.Size16.BookDatabase())" />
+                Datasources
+            </Header>
+            <Content>
+                <div style="display: flex; flex-direction: column; gap: 15px; padding: 10px;">
+
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <p style="font-style: italic; color: gray; margin: 0;">Manage your data sources here.</p>
+
+                        <!-- Chatbot Version -->
+                        <span style="text-align: center; font-weight: bold;">
+                            Chatbot Version: @(currentChatBotVer != null ? $"{currentChatBotVer.DOC_TYPE} {currentChatBotVer.DEPT_CODE} {currentChatBotVer.RUN_NO}" : "No version loaded")
+                        </span>
+
+                        <FluentSelect Items="@OpenAIModels"
+                        OptionValue="@(c => c.RUN_NO)"
+                        OptionText="@(c => $"{c.MDL_NAME}")"
+                        @bind-SelectedOption="currentChatBotVer"
+                        @onchange="OnChatbotVersionChanged">
+                        </FluentSelect>
+
+                        <FluentButton @onclick="RefreshDataSources" Appearance="Appearance.Outline">
+                            <FluentIcon Value="@(new Icons.Regular.Size16.ArrowClockwise() as Icon)" /> Refresh
+                        </FluentButton>
+                    </div>
+
+                    <!-- Datasource List -->
+                    <ul style="list-style: none; padding: 0; width: 60vw;">
+                        @foreach (var dataSource in dataSourceList)
+                        {
+                            <li style="display: flex; flex-direction: column; margin-bottom: 10px;">
+                                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px; border-bottom: 1px solid #eee;">
+                                    <div style="flex: 1; display: flex; flex-direction: column;">
+                                        <span style="font-weight: bold;">@dataSource.TITLE</span>
+                                        <span style="font-size: 0.85rem; color: #666;">@dataSource.INDX_NAME</span>
+                                    </div>
+                                    <FluentButton @onclick="() => DeleteIndex(dataSource.LINE_NO)" Appearance="Appearance.Stealth" style="padding: 0; margin: 0;">
+                                        <FluentIcon Value="@(new Icons.Regular.Size16.Delete())" />
+                                    </FluentButton>
+                                </div>
+
+                                <!-- SQL Type Display -->
+                                @if (dataSource.MDL_CLAS == "SQL")
+                                {
+                                    <div style="padding-left: 20px; margin-top: 5px; color: #333;">
+                                        <strong>Model Class:</strong> @dataSource.MDL_CLAS <br />
+                                        <strong>Actions:</strong> @string.Join(", ", GetSqlActions(dataSource.SYS_MSG)) <br />
+                                        <FluentButton @onclick="() => ToggleSchemaDisplay(dataSource.INDX_NAME)" Appearance="Appearance.Stealth" style="padding: 0; margin: 0;">
+                                            <FluentIcon Value="@(expandedSchemas.Contains(dataSource.INDX_NAME) ? new Icons.Regular.Size16.CaretDown() as Icon : new Icons.Regular.Size16.CaretRight() as Icon)" />
+                                            Show Schema
+                                        </FluentButton>
+
+                                        @if (expandedSchemas.Contains(dataSource.INDX_NAME))
+                                        {
+                                            <div style="margin-top: 5px; padding: 10px; background: #f5f5f5; border-radius: 5px;">
+                                                <code style="color: #333;">@GetSqlSchema(dataSource.SYS_MSG)</code>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                                else
+                                {
+                                    <!-- Normal Datasource & Documents Display -->
+                                    @foreach (var ds in dataSource.DATA_SRC)
+                                    {
+                                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px; border-bottom: 1px solid #eee;">
+                                            <FluentButton @onclick="() => GetDocumentsFromDatasource(dataSource.INDX_NAME, ds)" Appearance="Appearance.Stealth" style="padding: 0; margin: 0;">
+                                                <FluentIcon Value="@(documentMap.ContainsKey(ds) ? new Icons.Regular.Size16.CaretDown() as Icon : new Icons.Regular.Size16.CaretRight() as Icon)" />
+                                            </FluentButton>
+                                            <span style="font-weight: bold;">@ds</span>
+                                            <FluentButton @onclick="() => DeleteDatasource(dataSource.INDX_NAME, ds)" Appearance="Appearance.Stealth" style="padding: 0; margin: 0;">
+                                                <FluentIcon Value="@(new Icons.Regular.Size16.Delete() as Icon)" />
+                                            </FluentButton>
+                                        </div>
+
+                                        <!-- Document List -->
+                                        @if (documentMap.ContainsKey(ds))
+                                        {
+                                            <ul style="list-style: none; padding-left: 20px; margin-top: 5px;">
+                                                @foreach (var doc in documentMap[ds])
+                                                {
+                                                    <li style="padding: 10px; border-bottom: 1px solid #ccc;">
+                                                        <div style="display: flex; flex-direction: column; gap: 5px;">
+                                                            <!-- Document Title -->
+                                                            <span style="font-weight: bold;">Title: @doc.Title</span>
+
+                                                            <!-- Parent ID -->
+                                                            <!-- <span style="font-size: 0.85rem; color: #666;">Parent ID: @doc.ParentId</span> -->
+                                                            <!-- Shows Ellipsis -->
+                                                            <span style="font-size: 0.85rem; color: #666; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-block; max-width: 200px;"
+                                                            title="@doc.ParentId">
+                                                                Parent ID: @doc.ParentId
+                                                            </span>
+
+
+                                                            <!-- Count -->
+                                                            <span style="font-size: 0.85rem; color: #666;">Count: @doc.Count</span>
+
+                                                            <!-- Access ID -->
+                                                            <span style="font-size: 0.85rem; color: #666;">Access ID: @doc.AccID</span>
+
+                                                        </div>
+                                                        <FluentButton @onclick="() => ConfirmDeleteDocument(doc.ParentId, doc.Title, dataSource.INDX_NAME, ds)" Appearance="Appearance.Stealth" style="padding: 0; margin: 0;">
+                                                            <FluentIcon Value="@(new Icons.Regular.Size16.Delete())" />
+                                                        </FluentButton>
+
+                                                    </li>
+                                                }
+                                            </ul>
+
+                                        }
+                                    }
+
+                                    <!-- add document -->
+                                    <div style="margin-top: 10px; padding-left: 20px;">
+                                        <FluentButton @onclick="() => ShowAddDocumentOverlay(dataSource.INDX_NAME)" Appearance="Appearance.Outline">
+                                            <FluentIcon Value="@(new Icons.Regular.Size16.DocumentAdd())" /> Add Document
+                                        </FluentButton>
+
+                                    </div>
+
+                                }
+
+
+                            </li>
+                        }
+                    </ul>
+
+                    <!-- Add Index & SQL Source Buttons -->
+                    <div style="margin-top: 10px; text-align: center;">
+                        <FluentButton @onclick="ShowAddIndexOverlay" Appearance="Appearance.Outline">
+                            <FluentIcon Value="@(new Icons.Regular.Size16.Add())" /> Create New Index
+                        </FluentButton>
+
+                        <FluentButton @onclick="ShowAddSQLSourceOverlay" Appearance="Appearance.Outline">
+                            <FluentIcon Value="@(new Icons.Regular.Size16.Database())" /> Add New SQL Source
+                        </FluentButton>
+                    </div>
+                </div>
+            </Content>
+        </FluentTab>
+    </FluentTabs>
+
+    <!-- Overlay for Adding Document -->
+    @if (isAddDocumentOverlayVisible)
+    {
+        <div class="overlay">
+            <div class="overlay-content">
+                <h3>Add Document to Index: @currentIndexName</h3>
+                <FluentTextField @bind-Value="userDataSource" Placeholder="Enter datasource" style="width: 100%;" />  @* TODO: make droplist & able to key in own value *@
+                <FluentTextField @bind-Value="userAccessIdField" Placeholder="Access ID Field" style="width: 100%;" />
+                
+                @* 15mb: 15728640, defaults to 10mb... for 500mb: 52428800
+                    web.config limited apiservice to 15mb
+                    azure service tier for indexxer
+                *@
+                <FluentInputFile Id="fileUploader"
+                Mode="InputFileMode.SaveToTemporaryFolder"
+                Multiple="false"
+                Accept=".pdf,.docx,.txt"
+                AnchorId="UploadDocButton"
+                DragDropZoneVisible="false"
+                MaximumFileSize="15728640"
+                OnCompleted="HandleFileUploadCompleted" />
+
+                <FluentButton Id="UploadDocButton" Appearance="Appearance.Outline">
+                    <FluentIcon Value="@(new Icons.Regular.Size16.ArrowUpload())" />
+                </FluentButton>
+
+                <div style="margin-top: 20px; display: flex; justify-content: space-between;">
+                    @if (uploadedFileArgs != null)
+                    {
+                        <span><strong>Selected File:</strong> @uploadedFileArgs.Name</span>
+                    }
+                </div>
+                <div style="margin-top: 20px; display: flex; justify-content: space-between;">
+                    <FluentButton @onclick="AddNewDocument" Appearance="Appearance.Accent">Upload</FluentButton>
+                    <FluentButton @onclick="HideAddDocumentOverlay" Appearance="Appearance.Stealth">Cancel</FluentButton>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- Overlay for Adding Index -->
+    @if (isAddIndexOverlayVisible)
+    {
+        <div class="overlay">
+            <div class="overlay-content">
+                <h3>Add New Index</h3>
+
+                <!-- Toggle between adding an existing index or creating a new one -->
+                <div style="margin-bottom: 15px;">
+                    <FluentButton @onclick="() => isCreatingNewIndex = true" Appearance="@(isCreatingNewIndex ? Appearance.Accent : Appearance.Outline)">Create New Index</FluentButton>
+                    <FluentButton @onclick="() => isCreatingNewIndex = false" Appearance="@(isCreatingNewIndex ? Appearance.Outline : Appearance.Accent)">Add Existing Index</FluentButton>
+                </div>
+
+                @if (isCreatingNewIndex)
+                {
+                    <!-- Create New Index UI -->
+                    <FluentTextField @bind-Value="newIndexTitle" Placeholder="Enter Index Title" style="width: 100%;" />
+                    <FluentTextField @bind-Value="newIndexName" Placeholder="Enter Index Name" style="width: 100%;" />
+
+                    <div style="margin-top: 20px; display: flex; justify-content: space-between;">
+                        <FluentButton @onclick="AddNewIndex" Appearance="Appearance.Accent">Create Index</FluentButton>
+                        <FluentButton @onclick="HideAddIndexOverlay" Appearance="Appearance.Stealth">Cancel</FluentButton>
+                    </div>
+                }
+                else
+                {
+                    <!-- Add Existing Index UI -->
+                    <FluentTextField @bind-Value="newIndexTitle" Placeholder="Enter Index Title" style="width: 100%;" />
+                    <FluentSelect Items="existingIndexes"
+                    @bind-SelectedOption="selectedExistingIndex"
+                    Placeholder="Select Existing Index"
+                    style="width: 100%;" />
+
+                    <div style="margin-top: 20px; display: flex; justify-content: space-between;">
+                        <FluentButton @onclick="AddExistingIndex" Appearance="Appearance.Accent">Add Index</FluentButton>
+                        <FluentButton @onclick="HideAddIndexOverlay" Appearance="Appearance.Stealth">Cancel</FluentButton>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    <!-- Overlay for Adding SQL Source -->
+    @if (isAddSQLSourceOverlayVisible)
+    {
+        <div class="overlay">
+            <div class="overlay-content">
+                <h3>Add New SQL Source</h3>
+
+                <!-- SQL Source Inputs -->
+                <FluentTextField @bind-Value="newSQLTitle" Placeholder="Enter Title" style="width: 100%;" />
+
+                <h4 style="margin-top: 10px;">SQL Configuration</h4>
+                <FluentTextField @bind-Value="newSQLActions" Placeholder="Actions (comma-separated)" style="width: 100%;" />
+                <FluentTextField @bind-Value="newSQLType" Placeholder="Type" style="width: 100%;" Disabled="true" />
+                <FluentTextField @bind-Value="newSQLSchema" Placeholder="Schema" style="width: 100%;" />
+
+                <div style="margin-top: 20px; display: flex; justify-content: space-between;">
+                    <FluentButton @onclick="AddSQLSource" Appearance="Appearance.Accent">Save</FluentButton>
+                    <FluentButton @onclick="HideAddSQLSourceOverlay" Appearance="Appearance.Stealth">Cancel</FluentButton>
+                </div>
+            </div>
+        </div>
+    }
+
+
+    <!-- Overlay for Keys Tab -->
+    @if (isAddModelDialogVisible || isEditModelDialogVisible)
+    {
+        <div class="overlay">
+            <div class="overlay-content">
+                <h3>@(isAddModelDialogVisible ? "Add OpenAI Model" : "Edit OpenAI Model")</h3>
+
+                <FluentTextField @bind-Value="BindModel.MDL_NAME" Placeholder="Model Name" style="width: 100%;" />
+                <FluentTextField @bind-Value="BindModel.DEPL_NAME" Placeholder="Deployment Name" style="width: 100%;" />
+                <FluentTextField @bind-Value="BindModel.API_KEY" Placeholder="API Key" style="width: 100%;" />
+                <FluentTextField @bind-Value="BindModel.END_PT" Placeholder="Endpoint" style="width: 100%;" />
+
+                <div style="margin-top: 20px; display: flex; justify-content: space-between;">
+                    <FluentButton @onclick="isAddModelDialogVisible ? AddNewModel : UpdateModel" Appearance="Appearance.Accent">
+                        @(isAddModelDialogVisible ? "Save" : "Update")
+                    </FluentButton>
+                    <FluentButton @onclick="() => { isAddModelDialogVisible = false; isEditModelDialogVisible = false; }" Appearance="Appearance.Stealth">Cancel</FluentButton>
+                </div>
+            </div>
+        </div>
+    }
+
+</FluentDialogBody>
+
+@code {
+
+
+
+
+
+
+
+    [Parameter]
+    public AdminPanelModel Content { get; set; } = default!;
+    private string fontSize = "1.25rem";
+    private string activeTabId = "keysTab";
+    private Dictionary<string, List<dynamic>> documentMap = new(); // Map to store document details by index
+
+    #region Keys Tab
+    private async Task SaveConfiguration()
+    {
+        Console.WriteLine("Configuration saved.");
+        await Task.CompletedTask;
+    }
+
+    private List<SV_MF_OPENAI> OpenAIModels = new();
+    private SV_MF_OPENAI newModel = new();
+    private SV_MF_OPENAI selectedModel = new();
+    // Helper property to determine which model to bind in the UI
+    private SV_MF_OPENAI BindModel => isAddModelDialogVisible ? newModel : selectedModel;
+
+
+    private bool isAddModelDialogVisible = false;
+    private bool isEditModelDialogVisible = false;
+
+    // Load OpenAI Models
+    private async Task LoadOpenAIModels()
+    {
+        try
+        {
+            var response = await Session.GetJsonAsync<JArray>($"ChatApp/GetAllOpenAI/{Session.CompCode}/AIM");
+            OpenAIModels = response.ToObject<List<SV_MF_OPENAI>>() ?? new List<SV_MF_OPENAI>();
+
+            // Assign the latest model as the current chatbot version
+            currentChatBotVer = OpenAIModels.FirstOrDefault();
+
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading OpenAI models: {ex.Message}");
+            await JS.InvokeVoidAsync("alert", "Error loading OpenAI models. Please check the API connection.");
+        }
+    }
+
+    // Show Add Model Dialog
+    private async Task ShowAddModelDialog()
+    {
+        newModel = new SV_MF_OPENAI
+            {
+                COMP_CODE = Session.CompCode,
+                DOC_TYPE = "AIM",
+                DEPT_CODE = "MWD", // TODO: Change if needed
+                RUN_NO = await GenerateRunNo(Session.CompCode, "AIM", "MWD"),
+                CREA_DATE = DateTime.Now,
+                CREA_BY = Session.UserID,
+                TIME_LOG = DateTime.Now,
+                USER_LOG = Session.UserID,
+                MDL_NAME = "",
+                DEPL_NAME = "",
+                API_KEY = "",
+                END_PT = ""
+            };
+        isAddModelDialogVisible = true;
+    }
+
+    // Add New Model
+    private async Task AddNewModel()
+    {
+        try
+        {
+            await Session.PostJsonAsync<string>("ChatApp/AddOpenAI", newModel);
+            isAddModelDialogVisible = false;
+            await LoadOpenAIModels();
+            await JS.InvokeVoidAsync("alert", "OpenAI model added successfully.");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error adding OpenAI model: {ex.Message}");
+            await JS.InvokeVoidAsync("alert", "Error adding OpenAI model. Please try again.");
+        }
+    }
+
+    // Show Edit Model Dialog
+    private void ShowEditModelDialog(SV_MF_OPENAI model)
+    {
+        selectedModel = new SV_MF_OPENAI
+            {
+                COMP_CODE = model.COMP_CODE,
+                DOC_TYPE = model.DOC_TYPE,
+                DEPT_CODE = model.DEPT_CODE,
+                RUN_NO = model.RUN_NO,
+                MDL_NAME = model.MDL_NAME,
+                DEPL_NAME = model.DEPL_NAME,
+                API_KEY = model.API_KEY,
+                END_PT = model.END_PT,
+                CREA_DATE = model.CREA_DATE,
+                CREA_BY = model.CREA_BY,
+                TIME_LOG = DateTime.Now, // Update timestamp
+                USER_LOG = Session.UserID // Log user action
+            };
+        isEditModelDialogVisible = true;
+    }
+
+    // Update Model
+    private async Task UpdateModel()
+    {
+        try
+        {
+            await Session.PutJsonAsync<string>("ChatApp/UpdateOpenAI", selectedModel);
+            isEditModelDialogVisible = false;
+            await LoadOpenAIModels();
+            await JS.InvokeVoidAsync("alert", "OpenAI model updated successfully.");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error updating OpenAI model: {ex.Message}");
+            await JS.InvokeVoidAsync("alert", "Error updating OpenAI model. Please try again.");
+        }
+    }
+
+    // Delete Model
+    private async Task DeleteModel(SV_MF_OPENAI model)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Are you sure you want to delete '{model.MDL_NAME}'?");
+        if (!confirmed) return;
+
+        try
+        {
+            var deletePayload = new JObject
+                {
+                    ["COMP_CODE"] = model.COMP_CODE,
+                    ["DOC_TYPE"] = model.DOC_TYPE,
+                    ["DEPT_CODE"] = model.DEPT_CODE,
+                    ["RUN_NO"] = model.RUN_NO
+                };
+
+            bool include = await JS.InvokeAsync<bool>("confirm", "Do you want to delete the OPENAI_DETL records as well?");
+            string apiurl = include ? "ChatApp/DeleteOpenAI/true" : "ChatApp/DeleteOpenAI/false";
+
+            await Session.PostJsonAsync<string>(apiurl, deletePayload);
+            await LoadOpenAIModels();
+            await JS.InvokeVoidAsync("alert", "OpenAI model deleted successfully.");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting OpenAI model: {ex.Message}");
+            await JS.InvokeVoidAsync("alert", "Error deleting OpenAI model. Please try again.");
+        }
+    }
+
+    #endregion
+
+
+    #region Datasources Tab
+    private SV_MF_OPENAI? currentChatBotVer;
+    private List<SV_MF_OPENAI_DETL_DOC> dataSourceList = new();
+    // Controls whether user is adding an existing index or creating a new one
+    private bool isCreatingNewIndex = true;
+
+    // Holds the list of existing indexes fetched from API
+    private List<string> existingIndexes = new();
+
+    // Stores selected existing index name
+    private string selectedExistingIndex = string.Empty;
+
+
+    private async Task LoadExistingIndexes()
+    {
+        try
+        {
+            var response = await Session.GetJsonAsync<List<string>>("ChatApp/GetListOfIndexesAsync");
+            existingIndexes = response ?? new List<string>();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error fetching indexes: {ex.Message}");
+            await JS.InvokeVoidAsync("alert", "Error loading existing indexes. Please try again.");
+        }
+    }
+    private void ShowAddIndexOverlay()
+    {
+        isAddIndexOverlayVisible = true;
+        LoadExistingIndexes();
+    }
+
+
+    private async Task RefreshDataSources()
+    {
+        if (currentChatBotVer == null)
+        {
+            await JS.InvokeVoidAsync("alert", "No Chatbot Version loaded. Please refresh models.");
+            return;
+        }
+
+        dataSourceList = await GetDataSources();
+        StateHasChanged();
+    }
+
+
+    private async Task GetDocumentsFromDatasource(string indxName, string datasource)
+    {
+        if (documentMap.ContainsKey(datasource))
+        {
+            documentMap.Remove(datasource);
+            StateHasChanged();
+            return;
+        }
+
+
+
+        Console.WriteLine(dataSourceList);
+
+        foreach (SV_MF_OPENAI_DETL_DOC indx in dataSourceList)
+        {
+            Console.WriteLine(indx.INDX_NAME);
+            foreach (string ds in indx.DATA_SRC)
+            {
+                Console.WriteLine(ds);
+
+            }
+        }
+        Console.WriteLine("Fetching documents for datasource {datasource}.");
+        try
+        {
+            JObject askRequestBody = new JObject();
+            askRequestBody["indexName"] = indxName;
+            askRequestBody["dataSource"] = datasource;
+            var response = await Session.PostJsonAsync<JArray>("ChatApp/FetchDocumentsFromDatasource", askRequestBody);
+            var documents = response.ToObject<List<dynamic>>();
+            if (!documentMap.ContainsKey(datasource))
+                documentMap[datasource] = new List<dynamic>();
+            foreach (var doc in documents)
+            {
+                documentMap[datasource].Add(new
+                {
+                    Title = (string)doc.titles,
+                    ParentId = (string)doc.parent_id,
+                    Count = (int)doc.count,
+                    AccID = (string)doc.access_id
+                });
+            }
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error fetching documents for datasource {datasource}: {ex.Message}");
+        }
+    }
+
+
+
+    private bool isAddIndexOverlayVisible = false;
+    private string newIndexTitle = string.Empty;
+    private string newIndexName = string.Empty; //TODO indexName can only be lowercase
+                                                // private string newContainerName = string.Empty;
+    private string newContainerName = "fileupload-testing-ben";
+
+
+    private void HideAddIndexOverlay()
+    {
+        isAddIndexOverlayVisible = false;
+        newIndexTitle = string.Empty;
+        newIndexName = string.Empty;
+        //newContainerName = string.Empty;
+    }
+
+    // Add New Index
+    private async Task AddNewIndex()
+    {
+        if (string.IsNullOrWhiteSpace(newIndexName) || string.IsNullOrWhiteSpace(newIndexTitle))
+        {
+            await JS.InvokeVoidAsync("alert", "Index Name and Title are required.");
+            return;
+        }
+
+        try
+        {
+            var requestBody = new JObject
+                {
+                    ["indexName"] = newIndexName,
+                    ["containerName"] = newContainerName,
+                    ["dbFields"] = new JObject
+                    {
+                        ["COMP_CODE"] = currentChatBotVer.COMP_CODE,
+                        ["DOC_TYPE"] = currentChatBotVer.DOC_TYPE,
+                        ["DEPT_CODE"] = currentChatBotVer.DEPT_CODE,
+                        ["RUN_NO"] = currentChatBotVer.RUN_NO,
+                        ["LINE_NO"] = (dataSourceList.Any() ? (dataSourceList.Max(item => (int)item.LINE_NO) + 10) : 10).ToString(),
+                        ["CREA_DATE"] = DateTime.Now.ToString("o"),
+                        ["CREA_BY"] = Session.UserID,
+                        ["TIME_LOG"] = DateTime.Now.ToString("o"),
+                        ["USER_LOG"] = Session.UserID,
+                        ["END_PT"] = "Created via UI",
+                        ["API_KEY"] = "TESTING API_KEY",
+                        ["DEPL_NAME"] = "TESTING Deployment",
+                        ["SYS_MSG"] = "TESTING SYS_MSG",
+                        ["INDX_NAME"] = newIndexName,
+                        ["TITLE"] = newIndexTitle,
+                        ["MDL_CLAS"] = "Default"
+                    }
+                };
+
+            await Session.PostJsonAsync<string>("ChatApp/CreateNewIndex", requestBody);
+            await JS.InvokeVoidAsync("alert", $"Index '{newIndexName}' created successfully.");
+
+            // Refresh datasource list
+            dataSourceList = await GetDataSources();
+            HideAddIndexOverlay();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error creating index: {ex.Message}");
+            await JS.InvokeVoidAsync("alert", "Error creating index. Please try again.");
+        }
+    }
+
+    // Add Existing Index
+    private async Task AddExistingIndex()
+    {
+        if (string.IsNullOrWhiteSpace(selectedExistingIndex))
+        {
+            await JS.InvokeVoidAsync("alert", "Please select an index.");
+            return;
+        }
+
+        try
+        {
+            var requestBody = new JObject
+                {
+                    ["COMP_CODE"] = currentChatBotVer.COMP_CODE,
+                    ["DOC_TYPE"] = currentChatBotVer.DOC_TYPE,
+                    ["DEPT_CODE"] = currentChatBotVer.DEPT_CODE,
+                    ["RUN_NO"] = currentChatBotVer.RUN_NO,
+                    ["LINE_NO"] = (dataSourceList.Any() ? (dataSourceList.Max(item => (int)item.LINE_NO) + 10) : 10).ToString(),
+                    ["CREA_DATE"] = DateTime.Now.ToString("o"),
+                    ["CREA_BY"] = Session.UserID,
+                    ["TIME_LOG"] = DateTime.Now.ToString("o"),
+                    ["USER_LOG"] = Session.UserID,
+                    ["END_PT"] = "Existing Index Added",
+                    ["API_KEY"] = "TESTING API_KEY",
+                    ["DEPL_NAME"] = "TESTING Deployment",
+                    ["SYS_MSG"] = "TESTING SYS_MSG",
+                    ["INDX_NAME"] = selectedExistingIndex,
+                    ["TITLE"] = $"{newIndexTitle}",
+                    ["MDL_CLAS"] = "Default"
+                };
+
+            await Session.PostJsonAsync<string>("ChatApp/AddOpenAIDetail", requestBody);
+            await JS.InvokeVoidAsync("alert", $"Existing Index '{selectedExistingIndex}' added successfully.");
+
+            // Refresh datasource list
+            dataSourceList = await GetDataSources();
+            HideAddIndexOverlay();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error adding existing index: {ex.Message}");
+            await JS.InvokeVoidAsync("alert", "Error adding existing index. Please try again.");
+        }
+    }
+
+
+    private bool isAddDocumentOverlayVisible = false;
+    private string? currentIndexName;
+    private string? userDataSource;
+    private string? userAccessIdField = "HR";
+    private FluentInputFileEventArgs? uploadedFileArgs; // For the uploaded file
+
+    private void ShowAddDocumentOverlay(string indexName)
+    {
+        isAddDocumentOverlayVisible = true;
+        currentIndexName = indexName;
+    }
+
+    private void HideAddDocumentOverlay()
+    {
+        isAddDocumentOverlayVisible = false;
+        currentIndexName = null;
+        uploadedFileArgs = null;
+    }
+
+    private void HandleFileUploadCompleted(IEnumerable<FluentInputFileEventArgs> files)
+    {
+        uploadedFileArgs = files.FirstOrDefault();
+        if (uploadedFileArgs != null)
+        {
+            Console.WriteLine($"File selected: {uploadedFileArgs.Name}");
+            Console.WriteLine($"File Size: {uploadedFileArgs.Size} bytes");
+            Console.WriteLine($"LocalFile is null: {uploadedFileArgs.LocalFile == null}");
+
+            if (uploadedFileArgs.LocalFile != null)
+            {
+                Console.WriteLine($"Temp File Path: {uploadedFileArgs.LocalFile.FullName}");
+                Console.WriteLine($"File Exists: {File.Exists(uploadedFileArgs.LocalFile.FullName)}");
+            }
+            else
+            {
+                Console.WriteLine("Error: LocalFile is null. The file may not be saved properly.");
+            }
+        }
+        else
+        {
+            Console.WriteLine("Error: No file uploaded.");
+        }
+    }
+
+    private async Task AddNewDocument()
+    {
+        if (uploadedFileArgs == null || string.IsNullOrWhiteSpace(currentIndexName))
+        {
+            await JS.InvokeVoidAsync("alert", "Please select a file and try again.");
+            return;
+        }
+
+        try
+        {
+            string filePath = uploadedFileArgs.LocalFile?.FullName;
+            byte[] fileContent = await File.ReadAllBytesAsync(filePath);
+
+            JObject requestBody = new JObject
+                {
+                    ["indexName"] = currentIndexName,
+                    ["dataSource"] = userDataSource,
+                    ["fileName"] = uploadedFileArgs.Name,
+                    ["fileContent"] = Convert.ToBase64String(fileContent),
+                    ["userLog"] = Session.UserID,
+                    ["accessIdField"] = userAccessIdField,
+                    ["containerName"] = "fileupload-testing-ben"
+                };
+
+            var response = await Session.PostJsonAsync<string>("ChatApp/InsertDocumentsIntoIndexDatasource", requestBody);
+            await JS.InvokeVoidAsync("alert", response);
+            Console.WriteLine($"Document '{uploadedFileArgs.Name}' added to index '{currentIndexName}'.");
+
+            // refresh the document list
+            // await GetDocumentsFromIndex(currentIndexName); // -> does not update fast enough & always close the caretdown icon
+
+            dataSourceList = await GetDataSources();
+            HideAddDocumentOverlay();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error uploading document: {ex.Message}");
+            await JS.InvokeVoidAsync("alert", "Error uploading document. Please try again.");
+        }
+    }
+
+
+    private async Task DeleteDatasource(string indx, string ds)
+    {
+        try
+        {
+            // Confirm deletion from the user
+            var confirmed = await JS.InvokeAsync<bool>("confirm", $"Are you sure you want to delete the datasource '{ds}' from index '{indx}'?");
+            if (!confirmed)
+            {
+                return;
+            }
+            // Call the DeleteDatasource API
+            var requestBody = new JObject
+                {
+                    ["indexName"] = indx,
+                    ["datasource"] = ds,
+                    ["containerName"] = newContainerName
+                };
+            var response = await Session.PostJsonAsync<string>("ChatApp/DeleteDatasource", requestBody);
+            // Notify user of success
+            await JS.InvokeVoidAsync("alert", response);
+            Console.WriteLine($"Datasource '{ds}' deleted successfully.");
+            // Refresh the data source list
+            dataSourceList = await GetDataSources();
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting datasource '{ds}': {ex.Message}");
+            await JS.InvokeVoidAsync("alert", $"Error deleting datasource '{ds}'. Please try again.");
+        }
+
+    }
+
+    private async Task DeleteIndex(decimal lineNo)
+    {
+        try
+        {
+            // Find index name using line number
+            var indexEntry = dataSourceList.FirstOrDefault(item => item.LINE_NO == lineNo);
+
+            // Step 1: Ask whether to remove from OpenAIDetail
+            bool removeFromDB = await JS.InvokeAsync<bool>("confirm", $"Do you want to remove the index '{indexEntry.TITLE}' (Line No: {lineNo}) from OpenAIDetail (DB)?");
+
+            if (removeFromDB)
+            {
+                await DeleteIndexFromDB(lineNo);
+            }
+            
+            if (indexEntry != null && indexEntry.MDL_CLAS != "SQL")
+            {
+                // Step 2: Ask whether to delete from Azure
+                bool deleteFromAzure = await JS.InvokeAsync<bool>("confirm", $"Do you want to delete the index '{indexEntry.INDX_NAME}' from Azure?");
+
+                if (deleteFromAzure)
+                {
+                    await DeleteIndexFromAzure(indexEntry.INDX_NAME);
+                }
+            }
+
+            return;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting index (Line No: {lineNo}): {ex.Message}");
+            await JS.InvokeVoidAsync("alert", $"Error deleting index (Line No: {lineNo}). Please try again.");
+        }
+    }
+    private async Task DeleteIndexFromDB(decimal lineNo)
+    {
+        try
+        {
+            var requestBody = new JObject
+                {
+                    ["COMP_CODE"] = currentChatBotVer.COMP_CODE,
+                    ["DOC_TYPE"] = currentChatBotVer.DOC_TYPE,
+                    ["DEPT_CODE"] = currentChatBotVer.DEPT_CODE,
+                    ["RUN_NO"] = currentChatBotVer.RUN_NO,
+                    ["LINE_NO"] = lineNo.ToString() // Ensure LINE_NO is used
+                };
+
+            await Session.PostJsonAsync<string>("ChatApp/DeleteOpenAIDetail", requestBody);
+
+            await JS.InvokeVoidAsync("alert", $"Index (Line No: {lineNo}) removed from OpenAIDetail successfully.");
+
+            // Refresh the data source list
+            dataSourceList = await GetDataSources();
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error removing index (Line No: {lineNo}): {ex.Message}");
+            await JS.InvokeVoidAsync("alert", $"Error removing index (Line No: {lineNo}). Please try again.");
+        }
+    }
+
+    private async Task DeleteIndexFromAzure(string indexName)
+    {
+        try
+        {
+            var requestBody = new JObject
+                {
+                    ["indexName"] = indexName,
+                    ["containerName"] = newContainerName
+                };
+
+            // Call API to delete the index from Azure
+            await Session.PostJsonAsync<string>("ChatApp/DeleteIndex/false", requestBody); // False to indicate not to delete from DB (ALREADY deleted from DB in this flow)
+
+            await JS.InvokeVoidAsync("alert", $"Index '{indexName}' deleted from Azure successfully.");
+
+            // Refresh the data source list
+            dataSourceList = await GetDataSources();
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting index '{indexName}' from Azure: {ex.Message}");
+            await JS.InvokeVoidAsync("alert", $"Error deleting index '{indexName}' from Azure. Please try again.");
+        }
+    }
+
+
+    private async Task ConfirmDeleteDocument(string parentId, string title, string indexName, string ds)
+    {
+        var confirmed = await JS.InvokeAsync<bool>("confirm", $"Are you sure you want to delete the document '{title}' from the datasource '{ds}'?");
+        if (confirmed)
+        {
+            await DeleteDocumentFromIndex(parentId, title, indexName, ds);
+        }
+    }
+
+    private async Task DeleteDocumentFromIndex(string parentId, string title, string indexName, string ds)
+    {
+        try
+        {
+            JObject requestBody = new JObject
+                {
+                    ["indexName"] = indexName,
+                    ["dataSource"] = ds,
+                    ["parentID"] = parentId,
+                    ["fileName"] = title
+                };
+
+            var response = await Session.PostJsonAsync<string>("ChatApp/DeleteDocFromIndex", requestBody);
+            await JS.InvokeVoidAsync("alert", response);
+            Console.WriteLine($"Document '{title}' deleted successfully from index '{indexName}'.");
+
+            // refresh the document list
+            documentMap[ds]?.RemoveAll(d => d.ParentId == parentId);
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting document '{title}': {ex.Message}");
+            await JS.InvokeVoidAsync("alert", "An error occurred while deleting the document. Please try again.");
+        }
+    }
+
+    private bool isAddSQLSourceOverlayVisible = false;
+    private string newSQLTitle = string.Empty;
+    private string newSQLActions = "get info,launch url";
+    private string newSQLType = "db"; // Default value
+    private string newSQLSchema = string.Empty;
+
+    private void ShowAddSQLSourceOverlay()
+    {
+        isAddSQLSourceOverlayVisible = true;
+    }
+
+    private void HideAddSQLSourceOverlay()
+    {
+        isAddSQLSourceOverlayVisible = false;
+        newSQLTitle = string.Empty;
+        newSQLSchema = string.Empty;
+    }
+
+    private async Task AddSQLSource()
+    {
+        if (string.IsNullOrWhiteSpace(newSQLTitle) || string.IsNullOrWhiteSpace(newSQLSchema))
+        {
+            await JS.InvokeVoidAsync("alert", "Title and Schema are required.");
+            return;
+        }
+
+        try
+        {
+            var requestBody = new JObject
+                {
+                    ["COMP_CODE"] = currentChatBotVer.COMP_CODE,
+                    ["DOC_TYPE"] = currentChatBotVer.DOC_TYPE,
+                    ["DEPT_CODE"] = currentChatBotVer.DEPT_CODE,
+                    ["RUN_NO"] = currentChatBotVer.RUN_NO,
+                    ["LINE_NO"] = (dataSourceList.Any() ? (dataSourceList.Max(item => (int)item.LINE_NO) + 10) : 10).ToString(),
+                    ["CREA_DATE"] = DateTime.Now.ToString("o"),
+                    ["CREA_BY"] = Session.UserID,
+                    ["TIME_LOG"] = DateTime.Now.ToString("o"),
+                    ["USER_LOG"] = Session.UserID,
+                    ["SYS_MSG"] = new JObject
+                    {
+                        ["actions"] = new JArray(newSQLActions.Split(',').Select(a => a.Trim())), // FIXED: Convert string array to JArray
+                        ["type"] = newSQLType,
+                        ["schema"] = newSQLSchema
+                    }.ToString(), // Convert JObject to string
+                    ["TITLE"] = newSQLTitle,
+                    ["MDL_CLAS"] = "SQL"
+                };
+
+            await Session.PostJsonAsync<string>("ChatApp/AddOpenAIDetail", requestBody);
+            await JS.InvokeVoidAsync("alert", $"SQL Source '{newSQLTitle}' added successfully.");
+
+            // Refresh datasource list
+            dataSourceList = await GetDataSources();
+            HideAddSQLSourceOverlay();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error adding SQL source: {ex.Message}");
+            await JS.InvokeVoidAsync("alert", "Error adding SQL source. Please try again.");
+        }
+    }
+
+    #endregion
+
+
+
+    #region Helper Duplicate Functions of Chat.razor
+    private async Task<List<SV_MF_OPENAI_DETL_DOC>> GetDataSources()
+    {
+        if (currentChatBotVer == null)
+        {
+            return new List<SV_MF_OPENAI_DETL_DOC>();
+        }
+
+        string apiUrl = $"ChatApp/OpenAI/{currentChatBotVer.COMP_CODE}/{currentChatBotVer.DOC_TYPE}/{currentChatBotVer.DEPT_CODE}/true?runNo={currentChatBotVer.RUN_NO}&accessID=AI-ADMIN";
+        var response = await Session.GetJsonAsync<JObject>(apiUrl);
+
+        var dataSources = response["DETAILS"].ToObject<List<SV_MF_OPENAI_DETL_DOC>>() ?? new List<SV_MF_OPENAI_DETL_DOC>();
+
+        // Remove unwanted models
+        dataSources.RemoveAll(ds => ds.MDL_CLAS == "AI_Filter");
+
+        return dataSources;
+    }
+
+
+    private async Task<string> GenerateRunNo(string compCode, string docType, string deptCode)
+    {
+        // URL-encode to ensure it's safe for the URL
+        string encodedeCompCode = Uri.EscapeDataString(compCode);
+        string encodedeDocType = Uri.EscapeDataString(docType);
+        string encodedeDeptCode = Uri.EscapeDataString(deptCode);
+
+        // Construct the API endpoint dynamically
+        string apiUrl = $"ChatApp/GenRunNo/{encodedeCompCode}/{encodedeDocType}/{encodedeDeptCode}";
+
+        // Call the API to fetch chat history detail
+        var response = await Session.GetJsonAsync<String>(apiUrl);
+
+        string new_run_no = response;
+
+        return new_run_no;
+    }
+
+
+    private async Task OnChatbotVersionChanged(ChangeEventArgs e)
+    {
+        string newRunNo = e.Value.ToString();
+        // Find the selected chatbot version from the list
+        var selectedChatbot = OpenAIModels.FirstOrDefault(c => c.RUN_NO == newRunNo);
+
+        if (selectedChatbot != null)
+        {
+            currentChatBotVer = selectedChatbot;
+            StateHasChanged();
+        }
+    }
+    #endregion
+
+
+    private HashSet<string> expandedIndexes = new();
+    private HashSet<string> expandedSchemas = new();
+
+    private void ToggleIndexExpand(string indexName)
+    {
+        if (expandedIndexes.Contains(indexName))
+            expandedIndexes.Remove(indexName);
+        else
+            expandedIndexes.Add(indexName);
+
+        StateHasChanged();
+    }
+
+    private void ToggleSchemaDisplay(string indexName)
+    {
+        if (expandedSchemas.Contains(indexName))
+            expandedSchemas.Remove(indexName);
+        else
+            expandedSchemas.Add(indexName);
+
+        StateHasChanged();
+    }
+
+    private List<string> GetSqlActions(string sysMsgJson)
+    {
+        try
+        {
+            var json = JObject.Parse(sysMsgJson);
+            return json["actions"]?.ToObject<List<string>>() ?? new List<string> { "No Actions Found" };
+        }
+        catch
+        {
+            return new List<string> { "Invalid JSON Format" };
+        }
+    }
+
+    private string GetSqlSchema(string sysMsgJson)
+    {
+        try
+        {
+            var json = JObject.Parse(sysMsgJson);
+            return json["schema"]?.ToString() ?? "No Schema Found";
+        }
+        catch
+        {
+            return "Invalid JSON Format";
+        }
+    }
+}

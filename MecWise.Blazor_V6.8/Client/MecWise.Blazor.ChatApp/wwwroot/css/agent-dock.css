@@ -1,0 +1,714 @@
+/*
+    The agent working in the background (26-Nov-2026): the tab at the bottom of the screen, the card it pops out into, the
+    "done" card bottom right, and - inside the agent chat - the "–" button, the one-request-at-a-time note and the
+    "finished in your other chat" banner. chat.js loads this file and draws the tab and cards; it places and
+    drags the tab and sets is-card / is-dragging / is-settle / is-waiting on it.
+*/
+
+#aipalDockRoot [hidden],
+#aipalDockRoot[hidden] {
+    display: none !important;
+}
+
+/* ---- the tab ---- */
+
+.aipal-dock {
+    position: fixed;
+    right: 110px;                 /* until chat.js puts it where the user left it last time */
+    bottom: 0;
+    z-index: 10010;
+    width: 440px;
+    max-width: calc(100vw - 130px);
+    height: 46px;
+    box-sizing: border-box;
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.4;
+    color: #1F2937;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grab;
+    transform-origin: 50% 100%;
+    animation: aipalDockIn 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: left 0.22s ease-out, top 0.22s ease-out;
+}
+
+.aipal-dock *,
+.aipal-done * {
+    box-sizing: border-box;
+}
+
+.aipal-dock.is-dragging {
+    cursor: grabbing;
+    transition: none;
+}
+
+/* docked again after being a card: settles quickly, so it can be grabbed again at once */
+.aipal-dock.is-settle {
+    animation: aipalSettle 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.aipal-dock:not(.is-waiting) .aipal-when-waiting,
+.aipal-dock.is-waiting .aipal-when-working {
+    display: none !important;
+}
+
+/* the tab's body is drawn, so it can bulge towards the mouse while pulled (chat.js rewrites the path) */
+.aipal-dock-shape {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    z-index: -1;
+    width: 100%;
+    height: 46px;
+    overflow: visible;
+    filter: drop-shadow(0 -4px 12px rgba(31, 41, 55, 0.16));
+}
+
+.aipal-dock.is-dragging .aipal-dock-shape {
+    filter: drop-shadow(0 -6px 16px rgba(31, 41, 55, 0.28));
+}
+
+.aipal-dock-fill {
+    fill: #FFFFFF;
+}
+
+.aipal-dock-edge {
+    fill: none;
+    stroke: #E3E0E8;
+    stroke-width: 1;
+}
+
+.aipal-dock-row {
+    position: relative;
+    height: 46px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 6px 0 4px;
+}
+
+.aipal-dock-grip {
+    flex-shrink: 0;
+    width: 22px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: #8B8B9A;
+    cursor: grab;
+}
+
+.aipal-dock-grip:hover {
+    background: #F3F4F6;
+}
+
+.aipal-dock-name {
+    flex-shrink: 0;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.aipal-dock-phrase {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.aipal-dock-wait {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 500;
+    color: #0E6B0E;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.aipal-dock-time {
+    flex-shrink: 0;
+    font-size: 13px;
+    color: #4B5563;
+    font-variant-numeric: tabular-nums;
+}
+
+.aipal-dock-stop {
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid #D1D5DB;
+    border-radius: 6px;
+    background: #FFFFFF;
+    color: #374151;
+    cursor: pointer;
+}
+
+.aipal-dock-stop:hover {
+    background: #F3F4F6;
+}
+
+.aipal-dock-row .aipal-dock-open {
+    flex-shrink: 0;
+    min-height: 36px;
+    padding: 0 12px;
+}
+
+/* "Pull it up to pop out the card", over the bulge while the tab is dragged (chat.js moves it) */
+.aipal-dock-hint {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    display: none;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: #1F2937;
+    color: #FFFFFF;
+    font-size: 12px;
+    white-space: nowrap;
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
+.aipal-dock.is-dragging:not(.is-card) .aipal-dock-hint {
+    display: flex;
+}
+
+/* ---- the card it pops out into ---- */
+
+.aipal-dock-body {
+    display: none;
+}
+
+.aipal-dock.is-card {
+    width: 340px;
+    max-width: calc(100vw - 16px);
+    height: auto;
+    padding: 10px 14px 14px 8px;
+    background: #FFFFFF;
+    border: 1px solid #E3E0E8;
+    border-radius: 12px;
+    box-shadow: 0 8px 28px rgba(31, 41, 55, 0.22);
+    animation: aipalSnap 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.aipal-dock.is-card.is-dragging {
+    box-shadow: 0 16px 40px rgba(31, 41, 55, 0.32);
+}
+
+.aipal-dock.is-card .aipal-dock-shape,
+.aipal-dock.is-card .aipal-dock-row {
+    display: none;
+}
+
+.aipal-dock.is-card .aipal-dock-body {
+    display: block;
+}
+
+.aipal-dock-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.aipal-dock-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.aipal-dock-title .aipal-dock-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.aipal-dock-sub {
+    font-size: 12px;
+    color: #6B7280;
+}
+
+.aipal-dock.is-waiting .aipal-dock-sub {
+    color: #0E6B0E;
+}
+
+.aipal-dock-cardphrase {
+    min-height: 20px;
+    margin: 10px 0 12px 32px;
+    font-size: 14px;
+}
+
+.aipal-dock-question {
+    margin: 10px 0 12px 32px;
+    font-size: 14px;
+    line-height: 1.45;
+    color: #374151;
+}
+
+.aipal-dock-actions {
+    display: flex;
+    gap: 8px;
+    margin-left: 32px;
+}
+
+/* ---- the drop zone for docking the card again (shown while the card is dragged) ---- */
+
+.aipal-dock-zone {
+    position: fixed;
+    left: 8px;
+    right: 100px;
+    bottom: 0;
+    z-index: 10009;
+    height: 46px;
+    box-sizing: border-box;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    border: 2px dashed #B9A3C6;
+    border-bottom: none;
+    border-radius: 12px 12px 0 0;
+    background: rgba(129, 84, 150, 0.05);
+    color: #5E3A70;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    pointer-events: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.aipal-dock-zone.is-on {
+    display: flex;
+}
+
+.aipal-dock-zone.is-near {
+    border-color: #815496;
+    background: rgba(129, 84, 150, 0.14);
+}
+
+/* ---- the "done" card, bottom right (above the round AI button) ---- */
+
+.aipal-done {
+    position: fixed;
+    right: 20px;
+    bottom: 96px;
+    z-index: 10011;
+    width: 340px;
+    max-width: calc(100vw - 16px);
+    box-sizing: border-box;
+    padding: 14px;
+    background: #FFFFFF;
+    border: 1px solid #E3E0E8;
+    border-radius: 12px;
+    box-shadow: 0 10px 32px rgba(31, 41, 55, 0.25);
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.45;
+    color: #1F2937;
+    transform-origin: 50% 100%;
+}
+
+.aipal-done.is-pop {
+    animation: aipalPopIn 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.aipal-done:not(.is-needs) .aipal-when-needs,
+.aipal-done.is-needs .aipal-when-done {
+    display: none !important;
+}
+
+.aipal-flash {
+    color: #374151;
+    animation: aipalRise 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.aipal-done-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.aipal-done-tick {
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: #DFF6DD;
+    color: #107C10;
+}
+
+.aipal-done-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-top: 5px;
+    font-weight: 700;
+}
+
+.aipal-done-x {
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    margin: -2px -6px 0 0;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #4B5563;
+    cursor: pointer;
+}
+
+.aipal-done-x:hover {
+    background: #F3F4F6;
+}
+
+.aipal-done-main {
+    margin: 8px 0 0 40px;
+    color: #374151;
+}
+
+.aipal-done-sub {
+    margin: 6px 0 0 40px;
+    font-size: 13px;
+    color: #4B5563;
+}
+
+.aipal-done-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 12px 0 0 40px;
+}
+
+.aipal-done-took {
+    font-size: 12px;
+    color: #6B7280;
+}
+
+/* ---- shared bits ---- */
+
+.aipal-btn {
+    min-height: 40px;
+    padding: 0 16px;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.aipal-btn-primary {
+    border: none;
+    background: #815496;
+    color: #FFFFFF;
+}
+
+.aipal-btn-primary:hover {
+    background: #6F4583;
+}
+
+.aipal-btn-plain {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 14px;
+    border: 1px solid #D1D5DB;
+    background: #FFFFFF;
+    color: #374151;
+}
+
+.aipal-btn-plain:hover {
+    background: #F3F4F6;
+}
+
+.aipal-btn-grow {
+    flex: 1 1 auto;
+}
+
+.aipal-spin {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 3px solid #E9DDF0;
+    border-top-color: #815496;
+    animation: aipalSpin 0.9s linear infinite;
+}
+
+.aipal-spin-lg {
+    width: 26px;
+    height: 26px;
+}
+
+/* "needs you": a softly pulsing green circle */
+.aipal-needs {
+    flex-shrink: 0;
+    width: 12px;
+    height: 12px;
+    margin: 0 3px;
+    border-radius: 50%;
+    background: #107C10;
+    animation: aipalNeeds 1.8s ease-out infinite;
+}
+
+.aipal-needs-ring {
+    flex-shrink: 0;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: #DFF6DD;
+}
+
+.aipal-needs-ring .aipal-needs {
+    margin: 0;
+}
+
+.aipal-needs-ring-lg {
+    width: 30px;
+    height: 30px;
+}
+
+.aipal-shimmer {
+    background: linear-gradient(90deg, #66708A 0%, #66708A 38%, #16213D 50%, #66708A 62%, #66708A 100%);
+    background-size: 250% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: aipalShimmer 1.8s linear infinite;
+}
+
+.aipal-draw {
+    stroke-dasharray: 22;
+    stroke-dashoffset: 0;
+}
+
+.aipal-done.is-pop .aipal-draw {
+    stroke-dashoffset: 22;
+    animation: aipalDraw 0.4s 0.22s ease-out forwards;
+}
+
+.aipal-nudge {
+    display: inline-block;
+    vertical-align: -1px;
+    animation: aipalNudge 0.9s ease-in-out infinite;
+}
+
+/* ---- inside the agent chat ---- */
+
+/* "–" beside the overlay's × (chat.js aligns it with the ×) */
+.agent-min-box {
+    position: absolute;
+    top: 0;
+    right: 36px;
+    z-index: 1003;
+}
+
+.agent-min-btn {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    font-size: 14px;
+}
+
+/* a request from another conversation has been answered while this one is on screen */
+.agent-other-done {
+    flex-shrink: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin: 4px 0 12px 0;
+    padding: 8px 12px;
+    border: 1px solid #CDE6CD;
+    border-radius: 8px;
+    background: #F1FAF1;
+    color: #0E4D0E;
+    font-size: 0.95rem;
+}
+
+.agent-other-tick {
+    display: grid;
+    place-items: center;
+    color: #107C10;
+}
+
+.agent-needs-dot {
+    flex-shrink: 0;
+    width: 12px;
+    height: 12px;
+    margin: 0 2px;
+    border-radius: 50%;
+    background: #107C10;
+    animation: aipalNeeds 1.8s ease-out infinite;
+}
+
+.agent-other-text {
+    flex: 1 1 220px;
+}
+
+.agent-other-btn {
+    min-height: 34px;
+    padding: 0 12px;
+    border: 1px solid #107C10;
+    border-radius: 6px;
+    background: #FFFFFF;
+    color: #0E4D0E;
+    font: inherit;
+    font-size: 0.9rem;
+    cursor: pointer;
+}
+
+.agent-other-x {
+    display: flex;
+    padding: 4px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    cursor: pointer;
+}
+
+/* one request at a time: the agent is still answering in another conversation */
+.agent-busy-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin: 10px 10px 0 10px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: #EEF3FB;
+    color: #1E3A5F;
+    font-size: 0.9rem;
+    line-height: 1.4;
+}
+
+.agent-busy-spin {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 2px solid #C9D6EC;
+    border-top-color: #1E3A5F;
+    animation: aipalSpin 0.9s linear infinite;
+}
+
+.agent-busy-text {
+    flex: 1 1 260px;
+}
+
+.agent-busy-btn {
+    min-height: 32px;
+    padding: 0 10px;
+    border: 1px solid #9DB5DA;
+    border-radius: 6px;
+    background: #FFFFFF;
+    color: #1E3A5F;
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+/* ---- motion ---- */
+
+@keyframes aipalDockIn {
+    0% { transform: translateY(100%); }
+    70% { transform: translateY(-7%); }
+    100% { transform: translateY(0); }
+}
+
+@keyframes aipalSettle {
+    0% { transform: translateY(35%); }
+    65% { transform: translateY(-6%); }
+    100% { transform: translateY(0); }
+}
+
+@keyframes aipalSnap {
+    0% { transform: scale(0.84) translateY(12px); }
+    55% { transform: scale(1.06) translateY(-2px); }
+    80% { transform: scale(0.98) translateY(0); }
+    100% { transform: scale(1) translateY(0); }
+}
+
+@keyframes aipalPopIn {
+    0% { transform: scale(0.88); opacity: 0; }
+    60% { transform: scale(1.03); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes aipalRise {
+    from { transform: translateY(14px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes aipalSpin {
+    to { transform: rotate(360deg); }
+}
+
+@keyframes aipalNeeds {
+    0% { box-shadow: 0 0 0 0 rgba(16, 124, 16, 0.45); }
+    70% { box-shadow: 0 0 0 8px rgba(16, 124, 16, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(16, 124, 16, 0); }
+}
+
+@keyframes aipalShimmer {
+    from { background-position: 100% 0; }
+    to { background-position: 0% 0; }
+}
+
+@keyframes aipalDraw {
+    to { stroke-dashoffset: 0; }
+}
+
+@keyframes aipalNudge {
+    0%, 100% { transform: translateY(1px); }
+    50% { transform: translateY(-3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .aipal-dock,
+    .aipal-dock.is-card,
+    .aipal-dock.is-settle,
+    .aipal-done.is-pop,
+    .aipal-flash,
+    .aipal-spin,
+    .aipal-needs,
+    .aipal-nudge,
+    .aipal-shimmer,
+    .agent-needs-dot,
+    .agent-busy-spin {
+        animation: none;
+    }
+
+    .aipal-dock {
+        transition: none;
+    }
+
+    .aipal-shimmer {
+        background: none;
+        color: #66708A;
+    }
+
+    .aipal-done.is-pop .aipal-draw {
+        animation: none;
+        stroke-dashoffset: 0;
+    }
+}

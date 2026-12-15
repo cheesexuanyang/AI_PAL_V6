@@ -1,0 +1,108 @@
+﻿.my-component {
+    border: 2px dashed red;
+    padding: 1em;
+    margin: 1em 0;
+    background-image: url('background.png');
+}
+
+.description {
+    display: none;
+    position: absolute;
+    top: 100%; /* Position below the CHAT_TOPIC */
+    left: 50%;
+    transform: translateX(-50%);
+    background-color: white;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+    padding: 5px;
+    box-shadow: 0px 4px 6px rgba(0, 0, 0, 0.1);
+    z-index: 10;
+}
+
+.hoverable:hover + .description {
+    display: block;
+}
+
+/* Let the model dropdown's option list be wider than the (narrow) select control,
+   so full model names stay readable in a narrow chat popup.
+   ::deep because the fluent-select element is rendered by the FluentSelect
+   component, so it doesn't carry this component's CSS scope attribute. */
+#chatToolbarContainer ::deep #chatbotVerSelect::part(listbox) {
+    min-width: 220px;
+    max-width: 320px;
+    width: max-content;
+    max-height: 40vh;
+    overflow-y: auto;
+}
+
+/* Toolbar buttons collapse to icon-only progressively as the chat popup gets
+   narrower — More first, then Adjust, then Chat, then New — and expand back
+   in reverse order when it is dragged wider. The buttons stay pinned to the
+   right edge (margin-left: auto on their group in the markup). */
+#chatToolbarContainer {
+    container-type: inline-size;
+}
+
+/* Model dropdown: fills whatever width the buttons aren't using, so there is
+   never a gap between it and the right-pinned buttons. As button labels
+   expand at the breakpoints below, the dropdown gives that space back.
+   The low min-width lets it shrink (ellipsizing the selected model name)
+   instead of wrapping to its own row when the popup is very narrow. */
+/* NOTE: no overflow:hidden on the host — the open option list renders inside
+   the fluent-select element's box, so clipping the host hides the dropdown */
+#chatToolbarContainer ::deep #chatbotVerSelect {
+    min-width: 4em;
+    flex: 1 1 auto;
+}
+
+#chatToolbarContainer ::deep #chatbotVerSelect::part(control) {
+    min-width: 0;
+    overflow: hidden;
+}
+
+#chatToolbarContainer ::deep #chatbotVerSelect::part(selected-value) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Labels animate open/closed (max-width + opacity) instead of popping with
+   display:none. Keep font-size in sync with Chat.razor's fontSize field. */
+.toolbar-btn-label {
+    display: inline-block;
+    white-space: nowrap;
+    overflow: hidden;
+    vertical-align: middle;
+    max-width: 6em;
+    opacity: 1;
+    font-size: 1.25rem;
+    transition: max-width 0.25s ease, opacity 0.2s ease;
+}
+
+@container (max-width: 620px) {
+    .btn-label-more {
+        max-width: 0;
+        opacity: 0;
+    }
+}
+
+@container (max-width: 540px) {
+    .btn-label-adjust {
+        max-width: 0;
+        opacity: 0;
+    }
+}
+
+@container (max-width: 460px) {
+    .btn-label-chat {
+        max-width: 0;
+        opacity: 0;
+    }
+}
+
+@container (max-width: 390px) {
+    .btn-label-new {
+        max-width: 0;
+        opacity: 0;
+    }
+}

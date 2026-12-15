@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Client side of the View Builder screen (form AI_VIEW_DEF_BLZ), 4 Dec 2026.
+       Program ID on the form: Mecwise.HR.ViewBuilder.Client.AI_VIEW_DEF_BLZ
+       Deploy: bin\Release\net8.0\Mecwise.HR.ViewBuilder.Client.dll -> WebClient\wwwroot\_framework (see the local-deploy notes).
+       The server side is the module's own DLL, Mecwise.HR.ViewBuilder.Server (class AI_VIEW_DEF_BLZ, 10 Dec 2026).
+       The framework DLLs it builds against are in ..\References (from the same site build). -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <Refs>..\References</Refs>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="MecWise.Blazor"><HintPath>$(Refs)\MecWise.Blazor.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="MecWise.Blazor.Common"><HintPath>$(Refs)\MecWise.Blazor.Common.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="MecWise.Blazor.Components"><HintPath>$(Refs)\MecWise.Blazor.Components.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="MecWise.Blazor.Entities"><HintPath>$(Refs)\MecWise.Blazor.Entities.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="MecWise.Blazor.Api.Client"><HintPath>$(Refs)\MecWise.Blazor.Api.Client.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Microsoft.AspNetCore.Components"><HintPath>$(Refs)\Microsoft.AspNetCore.Components.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Microsoft.JSInterop"><HintPath>$(Refs)\Microsoft.JSInterop.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Newtonsoft.Json"><HintPath>$(Refs)\Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+</Project>

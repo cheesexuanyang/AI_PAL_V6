@@ -1,0 +1,592 @@
+<title>Configuring the AI Agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;450;500;600&family=Spectral:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+
+<style>
+  :root {
+    --ground: #F6F7F6;
+    --surface: #FFFFFF;
+    --surface-sunk: #EFF2F1;
+    --ink: #141A19;
+    --ink-soft: #3D4A48;
+    --muted: #6B7A78;
+    --rule: #DCE2E0;
+    --rule-soft: #E9EDEC;
+    --accent: #0B6461;
+    --accent-soft: #E2EFEE;
+    --accent-ink: #084A48;
+    --warn: #96580A;
+    --warn-soft: #F7EEDF;
+    --shadow: 0 1px 2px rgba(20, 26, 25, .05), 0 8px 24px -16px rgba(20, 26, 25, .22);
+
+    --f-display: "Spectral", Georgia, "Times New Roman", serif;
+    --f-body: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --f-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+    --measure: 68ch;
+    --pad: clamp(1.25rem, 4vw, 3rem);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0F1413;
+      --surface: #161C1B;
+      --surface-sunk: #1C2322;
+      --ink: #E7ECEA;
+      --ink-soft: #C2CCCA;
+      --muted: #8B9A97;
+      --rule: #29332F;
+      --rule-soft: #212926;
+      --accent: #55BFB6;
+      --accent-soft: #172E2C;
+      --accent-ink: #8FD9D2;
+      --warn: #D8A253;
+      --warn-soft: #2B2418;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px -16px rgba(0, 0, 0, .8);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ground: #0F1413;
+    --surface: #161C1B;
+    --surface-sunk: #1C2322;
+    --ink: #E7ECEA;
+    --ink-soft: #C2CCCA;
+    --muted: #8B9A97;
+    --rule: #29332F;
+    --rule-soft: #212926;
+    --accent: #55BFB6;
+    --accent-soft: #172E2C;
+    --accent-ink: #8FD9D2;
+    --warn: #D8A253;
+    --warn-soft: #2B2418;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px -16px rgba(0, 0, 0, .8);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--f-body);
+    font-size: 16.5px;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .shell {
+    display: grid;
+    grid-template-columns: 250px minmax(0, 1fr);
+    gap: clamp(2rem, 5vw, 4.5rem);
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: var(--pad);
+  }
+
+  /* ---------- navigation ---------- */
+  .nav { position: sticky; top: var(--pad); align-self: start; max-height: calc(100vh - 2 * var(--pad)); overflow-y: auto; }
+  .nav-mark { font-family: var(--f-mono); font-size: .68rem; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-bottom: 1.1rem; }
+  .nav ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .1rem; }
+  .nav li ol { margin-top: .1rem; padding-left: .95rem; border-left: 1px solid var(--rule-soft); }
+  .nav a {
+    display: flex; gap: .6rem; align-items: baseline;
+    padding: .28rem .5rem .28rem .55rem;
+    color: var(--ink-soft); text-decoration: none;
+    font-size: .875rem; line-height: 1.35;
+    border-left: 2px solid transparent; border-radius: 0 3px 3px 0;
+  }
+  .nav a .n { font-family: var(--f-mono); font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .nav a:hover { background: var(--surface-sunk); color: var(--ink); }
+  .nav a.on { color: var(--accent-ink); border-left-color: var(--accent); font-weight: 500; }
+  .nav a.on .n { color: var(--accent); }
+  .nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  /* ---------- masthead ---------- */
+  .masthead { border-bottom: 1px solid var(--rule); padding-bottom: 2rem; margin-bottom: 2.75rem; }
+  .eyebrow { font-family: var(--f-mono); font-size: .7rem; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); margin: 0 0 1rem; }
+  h1 {
+    font-family: var(--f-display); font-weight: 600;
+    font-size: clamp(2.3rem, 5.2vw, 3.2rem); line-height: 1.08;
+    letter-spacing: -.015em; margin: 0 0 1rem; text-wrap: balance;
+  }
+  .standfirst { font-family: var(--f-display); font-size: 1.14rem; line-height: 1.55; color: var(--ink-soft); max-width: 56ch; margin: 0; }
+  .standfirst em { font-style: italic; }
+
+  /* ---------- sections ---------- */
+  main { max-width: var(--measure); }
+  section { margin-bottom: 3.4rem; scroll-margin-top: 1.5rem; }
+  h2 {
+    font-family: var(--f-display); font-weight: 600; font-size: 1.72rem;
+    line-height: 1.2; letter-spacing: -.01em; margin: 0 0 1.1rem;
+    display: flex; gap: .7rem; align-items: baseline; text-wrap: balance;
+  }
+  h2 .n { font-family: var(--f-mono); font-size: .82rem; color: var(--accent); font-weight: 500; position: relative; top: -.25rem; }
+  h3 { font-family: var(--f-body); font-weight: 600; font-size: 1.06rem; letter-spacing: -.005em; margin: 2.1rem 0 .6rem; }
+  h4 { font-family: var(--f-body); font-weight: 600; font-size: .95rem; margin: 1.5rem 0 .45rem; }
+  p { margin: 0 0 .95rem; }
+  ul, ol.list { margin: 0 0 1rem; padding-left: 1.25rem; }
+  li { margin-bottom: .38rem; }
+  strong { font-weight: 600; }
+  a { color: var(--accent-ink); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+
+  code {
+    font-family: var(--f-mono); font-size: .845em;
+    background: var(--surface-sunk); border: 1px solid var(--rule-soft);
+    padding: .08em .34em; border-radius: 3px; white-space: nowrap;
+  }
+  pre {
+    font-family: var(--f-mono); font-size: .8rem; line-height: 1.6;
+    background: var(--surface-sunk); border: 1px solid var(--rule);
+    border-radius: 5px; padding: 1rem 1.1rem; overflow-x: auto; margin: 0 0 1.2rem;
+  }
+  pre code { background: none; border: 0; padding: 0; white-space: pre; font-size: 1em; }
+
+  /* ---------- tables ---------- */
+  .t-wrap { overflow-x: auto; margin: 0 0 1.4rem; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); box-shadow: var(--shadow); }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  th, td { text-align: left; padding: .62rem .85rem; border-bottom: 1px solid var(--rule-soft); vertical-align: top; }
+  thead th {
+    font-family: var(--f-mono); font-size: .68rem; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--muted); font-weight: 500; background: var(--surface-sunk);
+    border-bottom: 1px solid var(--rule); white-space: nowrap;
+  }
+  tbody tr:last-child td { border-bottom: 0; }
+  td:first-child { font-weight: 500; }
+  table.ref td:first-child, table.ref td:last-child { font-weight: 400; }
+  td code { white-space: normal; }
+
+  /* ---------- skill cards ---------- */
+  .skill { background: var(--surface); border: 1px solid var(--rule); border-radius: 7px; padding: 1.35rem 1.5rem .35rem; margin: 0 0 1.6rem; box-shadow: var(--shadow); }
+  .skill > h3 { margin-top: 0; display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; font-size: 1.12rem; }
+  .chip {
+    font-family: var(--f-mono); font-size: .68rem; letter-spacing: .06em;
+    background: var(--accent-soft); color: var(--accent-ink);
+    border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+    padding: .16rem .45rem; border-radius: 3px; font-weight: 500;
+  }
+  .where { font-size: .8rem; color: var(--muted); font-weight: 400; font-family: var(--f-body); }
+  .gives { font-size: .95rem; color: var(--ink-soft); border-left: 2px solid var(--accent); padding-left: .85rem; margin-bottom: 1.1rem; }
+  .gives b { font-weight: 600; color: var(--ink); }
+
+  /* ---------- callouts ---------- */
+  .note, .warn-box {
+    border-radius: 5px; padding: .85rem 1.05rem; margin: 0 0 1.3rem;
+    font-size: .93rem; border: 1px solid var(--rule);
+    background: var(--surface); border-left-width: 3px; border-left-color: var(--accent);
+  }
+  .warn-box { border-left-color: var(--warn); background: var(--warn-soft); }
+  .note p:last-child, .warn-box p:last-child { margin-bottom: 0; }
+  .note .lbl, .warn-box .lbl {
+    font-family: var(--f-mono); font-size: .66rem; letter-spacing: .12em; text-transform: uppercase;
+    display: block; margin-bottom: .3rem; color: var(--accent);
+  }
+  .warn-box .lbl { color: var(--warn); }
+
+  /* ---------- two-part diagram ---------- */
+  .parts { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 0 0 1.4rem; }
+  .part { background: var(--surface); border: 1px solid var(--rule); border-radius: 7px; padding: 1.1rem 1.2rem; box-shadow: var(--shadow); }
+  .part .tag { font-family: var(--f-mono); font-size: .66rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); display: block; margin-bottom: .5rem; }
+  .part h4 { margin: 0 0 .35rem; font-size: 1rem; }
+  .part p { font-size: .89rem; color: var(--ink-soft); margin: 0; }
+
+  footer { border-top: 1px solid var(--rule); margin-top: 3rem; padding-top: 1.4rem; font-size: .85rem; color: var(--muted); max-width: var(--measure); }
+
+  @media (max-width: 860px) {
+    .shell { grid-template-columns: 1fr; gap: 1.75rem; }
+    .nav { position: static; max-height: none; border-bottom: 1px solid var(--rule); padding-bottom: 1.25rem; }
+    .nav ol { flex-direction: row; flex-wrap: wrap; gap: .2rem .1rem; }
+    .nav li ol { display: none; }
+    .parts { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+  html { scroll-behavior: smooth; }
+</style>
+
+<div class="shell">
+  <nav class="nav" aria-label="Sections">
+    <div class="nav-mark">Contents</div>
+    <ol>
+      <li><a href="#s1"><span class="n">1</span> What you are configuring</a></li>
+      <li><a href="#s2"><span class="n">2</span> Before you start</a></li>
+      <li><a href="#s3"><span class="n">3</span> Create the agent</a></li>
+      <li>
+        <a href="#s4"><span class="n">4</span> Give it skills</a>
+        <ol>
+          <li><a href="#s4-1">Documents</a></li>
+          <li><a href="#s4-2">Structured Data</a></li>
+          <li><a href="#s4-3">Action</a></li>
+          <li><a href="#s4-4">Screen Action</a></li>
+          <li><a href="#s4-5">Calendar</a></li>
+          <li><a href="#s4-6">Scan Document</a></li>
+        </ol>
+      </li>
+      <li><a href="#s5"><span class="n">5</span> The Fields box</a></li>
+      <li><a href="#s6"><span class="n">6</span> Test it</a></li>
+      <li><a href="#s7"><span class="n">7</span> When it doesn't work</a></li>
+      <li><a href="#s8"><span class="n">8</span> Where settings are stored</a></li>
+      <li><a href="#s9"><span class="n">9</span> For developers</a></li>
+    </ol>
+  </nav>
+
+  <main>
+    <header class="masthead">
+      <p class="eyebrow">AI Pal · Agentic AI form</p>
+      <h1>Configuring the AI&nbsp;Agent</h1>
+      <p class="standfirst">How to set up an agent: give it a personality, a model, and the skills it needs — then test it. Everything here is done on the form. <em>No code involved.</em></p>
+    </header>
+
+    <section id="s1">
+      <h2><span class="n">01</span> What you are configuring</h2>
+      <p>An agent is made of two parts.</p>
+      <div class="parts">
+        <div class="part">
+          <span class="tag">The agent</span>
+          <h4>Who it is</h4>
+          <p>Its name, its instructions, and which model answers. One record on the main form.</p>
+        </div>
+        <div class="part">
+          <span class="tag">Its skills</span>
+          <h4>What it can reach</h4>
+          <p>Documents, data, screens, calendars. One row per skill, in the grids below.</p>
+        </div>
+      </div>
+      <p>The skill grids have two tabs: <strong>Data Source Plugin</strong> for what the agent can <em>read</em>, and <strong>Action Plugin</strong> for what it can <em>do</em>.</p>
+      <p><strong>Nothing is switched on by default.</strong> An agent has a skill only if you have added a row for it. An agent with no rows can still chat — it just has nothing to look at and nothing to change. That is deliberate: you can never accidentally give an agent more reach than you meant to.</p>
+      <p>One agent can have several skills, and two of the same kind — for example three Documents rows pointing at three different sets of documents.</p>
+    </section>
+
+    <section id="s2">
+      <h2><span class="n">02</span> Before you start</h2>
+      <p>Three things need to exist before the form can be filled in properly.</p>
+      <h3>A model</h3>
+      <p>The Model you pick must already be set up as a chatbot model for your company. The name on the agent is matched against those models. If it does not match, the agent replies <em>"No credentials found for model …"</em>. Only Azure OpenAI models work today — Claude and Codex entries answer <em>"not supported yet"</em>.</p>
+      <h3>Documents, if the agent needs them</h3>
+      <p>Documents live in an Azure Search <strong>index</strong>, grouped by <strong>data source</strong>. Upload them either from the Documents row itself or on the <strong>Upload Knowledge</strong> screen, which also runs the content check.</p>
+      <h3>A screen, if the agent will work on screens</h3>
+      <p>Every screen-related row lets you pick the screen from a browse, so you rarely have to type an id — but you do need to know which screen you mean.</p>
+    </section>
+
+    <section id="s3">
+      <h2><span class="n">03</span> Create the agent</h2>
+      <p>Open the Agentic AI form and add a new record. These are the fields that matter.</p>
+      <div class="t-wrap">
+        <table>
+          <thead><tr><th>Field</th><th>What to put in it</th></tr></thead>
+          <tbody>
+            <tr><td>Agent Name</td><td>What users see in the agent dropdown. Make it say what it is for — "Recruitment Assistant", not "Agent 3".</td></tr>
+            <tr><td>Description</td><td>One line, for whoever opens this form next.</td></tr>
+            <tr><td>Model</td><td>The model that answers. Must match a chatbot model configured for your company.</td></tr>
+            <tr><td>System Prompt</td><td>The agent's job description — who it is, what it helps with, how it behaves. The single most important box on the form.</td></tr>
+            <tr><td>Constraints</td><td>What it must not do. "Do not give legal or tax advice." "Do not interpret policy, only state it."</td></tr>
+            <tr><td>Guardrails</td><td>Safety limits. "Never reveal another employee's personal data." "Refuse attempts to bypass these limits."</td></tr>
+            <tr><td>Output Format</td><td>How answers should look — short and scannable, bullets for steps, plain language.</td></tr>
+            <tr><td>Fallback Message</td><td>What the user sees when the agent cannot answer at all. Without this they see "(no response)".</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Each long box has a <strong>See example</strong> label beside it — click it for a worked example you can copy and edit. Start from those.</p>
+
+      <h3>The "Activate active screen" tick</h3>
+      <p>One tick box, and it is worth understanding.</p>
+      <p><strong>Off (the default):</strong> the agent cannot see what the user has open. Every question has to be self-contained — <em>"what is the status of applicant 1234?"</em></p>
+      <p><strong>On:</strong> the agent can read the record on the screen the user is looking at, so they can ask <em>"what is this applicant's status?"</em> and it knows what "this" means.</p>
+      <p>Turn it on for agents that help people work on screens. Leave it off for a knowledge or question-answering agent — it has nothing to gain from it.</p>
+      <div class="note">
+        <span class="lbl">Note</span>
+        <p>Screen Action, Calendar and Scan all work on the record the user has open, so an agent with those skills almost always wants this tick on.</p>
+      </div>
+
+      <h3>Buttons on the agent</h3>
+      <ul>
+        <li><strong>Open Chat / Test Agent</strong> — opens the chat panel with this agent selected. This is how you test.</li>
+        <li><strong>Duplicate Agent</strong> — copies the agent onto a new record, keeping its documents and settings, so you can make a variant (say, a cheaper model) without starting over.</li>
+      </ul>
+
+      <h3>Fields you can ignore</h3>
+      <p>The form carries some fields the agent does not read yet: Temperature, Top P, Max Tokens, Response Language, Retain History, Cite Sources, Context Fields, Context Template — and Top K on the skill rows. Filling them in changes nothing today. If you want the answer shorter or in another language, say so in <strong>Output Format</strong>, which the agent <em>does</em> read.</p>
+    </section>
+
+    <section id="s4">
+      <h2><span class="n">04</span> Give it skills</h2>
+      <p>Add a row on the right tab and pick a <strong>Source Type</strong>. The form then shows only that type's settings — pick Calendar and you see the calendar settings, and nothing else. There are six types.</p>
+
+      <div class="skill" id="s4-1">
+        <h3>Documents <span class="chip">DOC</span> <span class="where">Data Source Plugin tab</span></h3>
+        <p class="gives"><b>Gives the agent</b> the ability to search a set of uploaded documents and answer from them, with links back to the source.</p>
+        <div class="t-wrap">
+          <table>
+            <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+            <tbody>
+              <tr><td>Index</td><td>Which Azure Search index the documents are in. Pick from the dropdown.</td></tr>
+              <tr><td>Data Source</td><td>Which group of documents <em>inside</em> that index. Also a dropdown, filtered to your company.</td></tr>
+              <tr><td>Upload Documentations</td><td>Uploads a file straight into that index and data source, and adds it to the file list below.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><strong>How the grouping works.</strong> An index can hold many data sources; a data source is one body of knowledge — "HR Policies", "Product Manuals". Point the row at the group you want searched. Add a second Documents row for a second group.</p>
+        <p><strong>Two ways to upload.</strong> The button on this row uploads directly. The <strong>Upload Knowledge</strong> screen is the fuller route — it runs the AI content check and goes through approval, and is the right place for anything you did not write yourself. Documents arriving either way are searchable the same.</p>
+        <p>Name and Description on the row are labels for you; the agent does not read them. <strong>Deleting</strong> a file from the grid removes it from Azure too, not just from the list.</p>
+      </div>
+
+      <div class="skill" id="s4-2">
+        <h3>Structured Data <span class="chip">SQL</span> <span class="where">Data Source Plugin tab</span></h3>
+        <p class="gives"><b>Gives the agent</b> the ability to answer by querying the database — counts, lists, totals — instead of by reading documents.</p>
+        <p>The <strong>Schema</strong> box is the whole configuration: the description of the tables the agent may query, as JSON. Pick an existing entry from the dropdown to load a schema you have used before, then edit it, or paste your own. It saves with the record when you press Save on the screen — the small Save inside the section is retired.</p>
+        <p><strong>What is enforced regardless of what you write.</strong> The agent may only read, never write, and every query is automatically scoped to the signed-in user's company. A user cannot talk it into another company's data.</p>
+        <p><strong>The schema is what makes this work or not.</strong> The agent knows only what the schema tells it — an undescribed table cannot be used, and a misleadingly described column will be used wrongly. Keep it to the tables the agent genuinely needs.</p>
+      </div>
+
+      <div class="skill" id="s4-3">
+        <h3>Action <span class="chip">TOOLS</span> <span class="where">Action Plugin tab</span></h3>
+        <p class="gives"><b>Gives the agent</b> the ability to fill in a form by asking the user questions in chat, then save a new record.</p>
+        <div class="t-wrap">
+          <table>
+            <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+            <tbody>
+              <tr><td>Select Screens</td><td>Pick the form(s) this action fills — the main form first, then any line-item screens.</td></tr>
+              <tr><td>Main form</td><td>Which of the picked screens is the header. Choose it; the agent does not guess.</td></tr>
+              <tr><td>Confirm before saving</td><td>Leave ticked.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>The form builds the manifest for you and shows it in the parameters box. You can hand-edit it, but you should not need to. <strong>A row with no main form is refused on save</strong> — an action with nothing to fill would be silently useless.</p>
+        <p><strong>Confirm before saving.</strong> Ticked, the agent shows the user everything it collected and waits for a "yes" before writing anything. Unticked, it saves as soon as it thinks it has enough. Leave it ticked: records are saved under the user's own name and rights, and the confirmation step is the one place a wrong answer gets caught before it becomes a record. Untick it only for something you would be happy for the agent to do unattended.</p>
+        <p><strong>What gets saved.</strong> Records are saved as new and not submitted. Submitting stays a human action on the real screen — deliberately.</p>
+        <div class="note">
+          <span class="lbl">Some modules need code support</span>
+          <p>Simple screens work from this configuration alone. Modules whose rules live in code — medical claims is the example — need a small adapter written by a developer, after which the same configuration applies unchanged. If a saved record will not open on its real screen, that is the signal.</p>
+        </div>
+      </div>
+
+      <div class="skill" id="s4-4">
+        <h3>Screen Action <span class="chip">SCREEN_ACTION</span> <span class="where">Action Plugin tab</span></h3>
+        <p class="gives"><b>Gives the agent</b> the ability to change the record the user already has open — update a status, change a field's value.</p>
+        <p>This is the one that turns the agent from something that answers into something that helps you work.</p>
+        <div class="t-wrap">
+          <table>
+            <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+            <tbody>
+              <tr><td>Select Screen</td><td>The screen these settings describe. Pick it <strong>first</strong> — the field list depends on it.</td></tr>
+              <tr><td>Select Fields</td><td>The fields on that screen the agent is allowed to touch.</td></tr>
+              <tr><td>Fields (the notes box)</td><td>The picked fields, each with an optional note saying what it is. See section 5.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><strong>The Fields box is the permission boundary, not a hint.</strong> The agent can only change a field that appears in it, and this is checked twice — when it proposes the change and again when it writes. Anything you have not listed is out of reach.</p>
+        <ul>
+          <li>A field <strong>with a note</strong> ("status", "start date") is used by the flow that owns that note. The agent works out the value itself.</li>
+          <li>A field <strong>with no note</strong> is a plain editable field: the user says <em>"set the venue to Room 3"</em> and the agent proposes exactly that. Header fields only for now — not grid rows.</li>
+        </ul>
+        <p>Every change goes through propose → user confirms → write → read back to verify. If the record changed underneath in the meantime, the agent refuses and says so rather than overwriting.</p>
+        <p>Turn on <strong>Activate active screen</strong> on the agent, or this row has nothing to act on.</p>
+      </div>
+
+      <div class="skill" id="s4-5">
+        <h3>Calendar <span class="chip">CALENDAR</span> <span class="where">Action Plugin tab</span></h3>
+        <p class="gives"><b>Gives the agent</b> the ability to look at the real Microsoft calendars of the people on the record, find times when everyone is free, book slots and send invites.</p>
+        <p>It takes the same Select Screen / Select Fields / Fields settings as Screen Action, plus its own <strong>Calendar Settings</strong> box.</p>
+        <p>The calendar needs to be told at minimum <strong>who must attend</strong> — which grid holds the people — and <strong>where the times go</strong>. It will not guess: a screen with fourteen date fields on it has no way to show which one is the anchor, and a wrong guess writes a real interview time into the wrong column. If a role is missing, the agent says the screen is not set up for scheduling and stops.</p>
+
+        <h4>Calendar Settings, in plain English</h4>
+        <p>Type it as a sentence:</p>
+        <pre><code>Office hours 9:00 to 18:00. Lunch 12:00 to 13:00. Monday to Friday.</code></pre>
+        <p>You can also set the time zone; whether lunch is protected at all; whether same-day booking is allowed; how many days ahead to search; how many options to offer; the maximum number of attendees; and what the agent should call the thing being booked ("interview" instead of "booking").</p>
+        <p>Leave the box empty and these standard values apply:</p>
+        <div class="t-wrap">
+          <table>
+            <thead><tr><th>Setting</th><th>Standard value</th></tr></thead>
+            <tbody>
+              <tr><td>Office hours</td><td>09:30 – 17:30</td></tr>
+              <tr><td>Lunch</td><td>12:00 – 14:00, kept free</td></tr>
+              <tr><td>Working days</td><td>Monday to Friday</td></tr>
+              <tr><td>Time zone</td><td>Singapore Standard Time</td></tr>
+              <tr><td>Earliest booking</td><td>Tomorrow, not today</td></tr>
+              <tr><td>Days searched ahead</td><td>7</td></tr>
+              <tr><td>Options offered</td><td>3</td></tr>
+              <tr><td>Maximum attendees</td><td>15</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><strong>When you save, the agent's own reader checks your sentence</strong> and tells you about any part it could not apply — the standard value is used for that part. Fix the wording and save again, or press Save a second time to keep it as typed. Whichever you choose, the agent tells users when it is falling back to a standard value; it never quietly schedules on hours you did not set.</p>
+        <h4>Three rules are fixed and not configurable</h4>
+        <ol class="list">
+          <li><strong>Everyone must be free.</strong> A time where three out of four are available is not offered.</li>
+          <li><strong>A run of back-to-back slots must fit one continuous stretch</strong> — it cannot pause for lunch and resume after.</li>
+          <li><strong>A protected lunch cannot be crossed.</strong> You can switch lunch off for an agent; you cannot book through one that is on.</li>
+        </ol>
+      </div>
+
+      <div class="skill" id="s4-6">
+        <h3>Scan Document <span class="chip">SCAN</span> <span class="where">Action Plugin tab</span></h3>
+        <p class="gives"><b>Gives the agent</b> the ability to read an uploaded document and fill a screen from it.</p>
+        <p>Pick the screens it fills, <strong>header first</strong>, then say which one is the header. If the form is one layer with no line items, pick just the one screen — that is a valid setup, not a half-finished one.</p>
+        <p>This row configures itself and does not borrow the Action row's screens. Switching the Action skill off, or repointing it, leaves scanning exactly as it was.</p>
+      </div>
+    </section>
+
+    <section id="s5">
+      <h2><span class="n">05</span> The Fields box</h2>
+      <p>Screen Action and Calendar share one Fields box. It answers one question: <em>on this screen, which column is which?</em></p>
+      <ol class="list">
+        <li><strong>Select Screen</strong> — pick the screen.</li>
+        <li><strong>Select Fields</strong> — tick the fields the agent may use. They appear in the box with empty notes.</li>
+        <li><strong>Type the note</strong> next to each one, in ordinary words.</li>
+      </ol>
+      <p>It ends up looking like this:</p>
+      <pre><code>{"scrnId":"REC_SCD_BLZ","fields":[
+  {"field":"ITVW_STS","note":"status"},
+  {"field":"APLN_NAME","note":"applicant name"},
+  {"field":"START_DATE","note":"start date"},
+  {"field":"VENUE_ADDR","note":""}
+]}</code></pre>
+
+      <h3>The notes that are understood</h3>
+      <p>Use these words and no thinking is needed on the agent's side.</p>
+      <div class="t-wrap">
+        <table class="ref">
+          <thead><tr><th>Say</th><th>For the column that holds</th></tr></thead>
+          <tbody>
+            <tr><td><code>status</code></td><td>the status of each row</td></tr>
+            <tr><td><code>start date</code> · <code>start time</code></td><td>when the schedule should start looking</td></tr>
+            <tr><td><code>applicant date</code> · <code>applicant time</code></td><td>each row's own booked slot</td></tr>
+            <tr><td><code>duration</code> or <code>interval minutes</code> (also days, hours)</td><td>how long each booking takes</td></tr>
+            <tr><td><code>applicant name</code></td><td>the name to call each row by</td></tr>
+            <tr><td><code>who must attend</code></td><td>the grid (or field) holding the people whose calendars matter</td></tr>
+            <tr><td><code>attendee email</code></td><td>their mailbox column on that grid</td></tr>
+            <tr><td><code>attendee id</code></td><td>their employee id, when there is no mailbox column</td></tr>
+            <tr><td><code>attendee name</code> · <code>attendee role</code></td><td>how to name them back to the user</td></tr>
+            <tr><td><code>organiser</code></td><td>who the invites are sent from</td></tr>
+            <tr><td><em>leave blank</em></td><td>a plain field the agent may update when the user asks by name</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Everyday variations are understood too — "interview start date", "the panel", "minutes per applicant". An unrecognised wording is worked out once and remembered. But a note that mentions only an email or a name is <strong>not</strong> accepted as "who must attend": on this platform the columns that look like people are just as often approvers or audit stamps. Say <em>attend</em>.</p>
+
+      <h3>Two rules worth knowing</h3>
+      <p><strong>One field per note.</strong> If two fields both say "status", the agent uses <em>neither</em> and tells you to fix the notes. That is on purpose: with two status-shaped columns on screen, picking one would mean writing to a real column and reporting success — possibly the wrong one.</p>
+      <p><strong>The box is checked when you save.</strong> Anything the agent cannot use is reported in a dialog, and the row does not save until you fix it or press Save again to keep it. A single missing comma otherwise takes out the whole configuration, and all you would see afterwards is the agent saying it is not set up.</p>
+      <div class="warn-box">
+        <span class="lbl">Careful</span>
+        <p>The Fields box is rewritten every time you save the row. If you clear it and save, the configuration is gone — the agent will simply say the screen is not set up. Re-pick the fields and retype the notes.</p>
+      </div>
+    </section>
+
+    <section id="s6">
+      <h2><span class="n">06</span> Test it</h2>
+      <p>Press <strong>Open Chat</strong> on the agent. Test one skill at a time.</p>
+      <div class="t-wrap">
+        <table>
+          <thead><tr><th>Skill</th><th>Ask it</th></tr></thead>
+          <tbody>
+            <tr><td>Documents</td><td>A question you know is answered in an uploaded document. Check it cites a source.</td></tr>
+            <tr><td>Structured Data</td><td>"How many …" — something that needs counting.</td></tr>
+            <tr><td>Action</td><td>"Create a …" and answer its questions. Check the confirmation summary before saying yes.</td></tr>
+            <tr><td>Screen Action</td><td>Open a record, then "change the venue to …" or "mark these as shortlisted".</td></tr>
+            <tr><td>Calendar</td><td>Open a record with people on it: "when is everyone free next week?"</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>Then open the record on its real screen.</strong> This is the test that matters for anything that writes. A record that saves but will not open is the failure worth catching, and it only shows up this way.</p>
+      <p>Delete your test records, and write down what you created as you go.</p>
+    </section>
+
+    <section id="s7">
+      <h2><span class="n">07</span> When it doesn't work</h2>
+      <div class="t-wrap">
+        <table class="ref">
+          <thead><tr><th>What you see</th><th>What it means</th><th>What to do</th></tr></thead>
+          <tbody>
+            <tr><td>"This agent has no model configured"</td><td>The Model box is empty</td><td>Set it on the agent</td></tr>
+            <tr><td>"No credentials found for model X"</td><td>The name does not match a chatbot model set up for your company</td><td>Check the spelling against Chatbot settings</td></tr>
+            <tr><td>"not supported yet"</td><td>The model is a Claude or Codex entry</td><td>Use an Azure OpenAI model</td></tr>
+            <tr><td>"Agent configuration was not found"</td><td>The record is not readable — usually a different company</td><td>Check you are signed in to the right company</td></tr>
+            <tr><td>The agent ignores the open record</td><td>"Activate active screen" is off</td><td>Tick it on the agent</td></tr>
+            <tr><td>"This screen is not set up for scheduling"</td><td>A calendar role is missing or ambiguous</td><td>Check the Fields box — the message names what is missing</td></tr>
+            <tr><td>"Two fields are noted as the status"</td><td>Two fields carry the same note</td><td>Remove the note from one of them</td></tr>
+            <tr><td>The agent will not change a field</td><td>The field is not in the Fields box</td><td>Add it with Select Fields</td></tr>
+            <tr><td>It offers "Option 1 / Option 2"</td><td>The screen's own dropdown has placeholder values</td><td>This one needs a developer</td></tr>
+            <tr><td>A saved record will not open on its screen</td><td>The module needs code support</td><td>Send a developer to the adapter checklist</td></tr>
+            <tr><td>"(no response)"</td><td>The model returned nothing and no fallback is set</td><td>Set a Fallback Message; if it persists, tell a developer</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="s8">
+      <h2><span class="n">08</span> Where settings are stored</h2>
+      <p>For support, and for anyone reading the tables directly.</p>
+      <h3>The agent — <code>SV_AGENTIC_AI</code></h3>
+      <div class="t-wrap">
+        <table class="ref">
+          <thead><tr><th>Form field</th><th>Column</th></tr></thead>
+          <tbody>
+            <tr><td>Agent Name · Description</td><td><code>AGT_NAME</code> · <code>AGT_DESC</code></td></tr>
+            <tr><td>Model</td><td><code>MODEL_ID</code>, matched to <code>SV_MF_OPENAI</code></td></tr>
+            <tr><td>System Prompt · Constraints · Guardrails · Output Format</td><td><code>SYSTEM_PROMPT</code> · <code>CONSTRAINTS</code> · <code>GUARDRAILS</code> · <code>OUTPUT_FORMAT</code></td></tr>
+            <tr><td>Fallback Message</td><td><code>FALLBACK_MSG</code></td></tr>
+            <tr><td>Activate active screen</td><td><code>RSRV_CHAR_5</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>The skills — <code>SV_AGENTIC_AI_DETL</code>, one row each</h3>
+      <div class="t-wrap">
+        <table class="ref">
+          <thead><tr><th>Type</th><th>Key columns</th></tr></thead>
+          <tbody>
+            <tr><td><code>DOC</code></td><td><code>SRC_REF</code> index · <code>RSRV_CHAR_1</code> data source</td></tr>
+            <tr><td><code>SQL</code></td><td><code>SCHEMA_HINT</code> schema · <code>RSRV_CHAR_2</code> saved entry</td></tr>
+            <tr><td><code>TOOLS</code></td><td><code>PLUGIN_PARAMS</code> screen manifest · <code>CONFIRM_REQ</code> confirm before saving</td></tr>
+            <tr><td><code>SCREEN_ACTION</code></td><td><code>PLUGIN_PARAMS</code> screen · <code>RSRV_CHAR_4</code> Fields box</td></tr>
+            <tr><td><code>CALENDAR</code></td><td><code>RSRV_CHAR_4</code> Fields box · <code>FILTER_HINT</code> calendar settings</td></tr>
+            <tr><td><code>SCAN</code></td><td><code>RSRV_CHAR_3</code> as <code>"HEADER_SCRN,DETAIL_SCRN"</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Uploaded files are listed in <code>AGENTIC_AI_FILE</code>. Conversations are stored in the existing chat history tables, tagged to the agent.</p>
+      <div class="note">
+        <span class="lbl">Company isolation</span>
+        <p>Company, user and admin rights are all taken from the signed-in session, never from the request. An agent can only ever see its own company's agents, documents and data — whatever a user types at it.</p>
+      </div>
+    </section>
+
+    <section id="s9">
+      <h2><span class="n">09</span> For developers</h2>
+      <ul>
+        <li><strong>Adding code support for a module:</strong> <code>ChatApp/AIAdapters/README.md</code> for why adapters exist, and <code>AIAdapters/kit/ONBOARDING.md</code> for the step-by-step checklist — starting with whether an adapter is needed at all.</li>
+        <li><strong>Where the configuration is read:</strong> <code>AgentService.GetAgentResponse</code>, one pass over the detail rows.</li>
+        <li><strong>The notes vocabulary and binding rules:</strong> <code>ScreenFieldConfig</code>, at the bottom of <code>ScreenActionPlugin.cs</code>.</li>
+        <li><strong>The calendar defaults:</strong> <code>CalendarPolicy</code>, at the bottom of <code>CalendarPlugin.cs</code>.</li>
+        <li><strong>The admin form itself:</strong> <code>MecWise.HR.AgenticAI</code> — <code>AGENTIC_AI_BLZ.cs</code> (the agent) and <code>AGENTIC_AI_BLZ_DETL.cs</code> (the skill rows).</li>
+        <li><strong>Diagnostics:</strong> set <code>MECWISE_ACTION_LOG=1</code> and restart the app pool for <code>C:\Logs\DataSourcePlugin_yyyyMMdd.txt</code>. Errors also land in the <code>BLZ_ERROR_LOG</code> table, usually quicker to read.</li>
+      </ul>
+    </section>
+
+    <footer>
+      <p>Companion to <code>docs/CONFIGURING-THE-AI-AGENT.md</code> in the AIAgenticV2 repository.</p>
+    </footer>
+  </main>
+</div>
+
+<script>
+  (function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.nav a'));
+    var map = {};
+    links.forEach(function (a) { map[a.getAttribute('href').slice(1)] = a; });
+    var targets = Object.keys(map).map(function (id) { return document.getElementById(id); }).filter(Boolean);
+    if (!('IntersectionObserver' in window) || !targets.length) return;
+
+    var seen = {};
+    var obs = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { seen[e.target.id] = e.isIntersecting; });
+      var current = null;
+      targets.forEach(function (t) { if (seen[t.id] && !current) current = t.id; });
+      if (!current) return;
+      links.forEach(function (a) { a.classList.remove('on'); });
+      if (map[current]) map[current].classList.add('on');
+    }, { rootMargin: '-10% 0px -70% 0px', threshold: 0 });
+
+    targets.forEach(function (t) { obs.observe(t); });
+  })();
+</script>

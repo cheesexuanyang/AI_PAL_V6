@@ -1,0 +1,189 @@
+/* View Dashboard (round 2a, 9-Dec-2026): the look of the Dashboard component, copied from the prototype the boss saw.
+   Every rule is inside .vdash, so it cannot change the screen around it, and the size rules follow the component's own
+   width (container queries), not the window's: a dashboard in a narrow form column lays out like one on a small screen. */
+.vdash{--ink:#212529;--ink2:#55585f;--mute:#83868d;--line:#e2e2e6;--soft:#f6f6f8;--purple:#7b2f8f;--lav:#f3eaf7;--blue:#2a78d6;--blue2:#9ec5f4;--grey:#b3b2ab;
+  container-type:inline-size;position:relative;font:13px/1.4 Roboto,"Segoe UI",system-ui,sans-serif;color:var(--ink);text-align:left}
+.vdash *,.vdash *::before,.vdash *::after{box-sizing:border-box;min-width:0}
+.vdash svg{display:block}
+.vdash button{font:inherit;color:inherit;cursor:pointer;margin:0;text-transform:none;letter-spacing:normal;box-shadow:none}
+.vdash h3{font-family:inherit;letter-spacing:normal}
+.vdash .vd-main{transition:opacity .2s}
+.vdash.vd-busy .vd-main{opacity:.45;pointer-events:none}
+
+/* what is shown: the view, and the filters (click x to clear one) */
+.vdash .vd-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.vdash .vd-chips .lbl{color:var(--mute);font-size:12px;margin-right:2px}
+.vdash .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--soft);border-radius:14px;padding:3px 10px;font-size:12px;white-space:nowrap}
+.vdash .chip i{font-style:normal;color:var(--mute)}
+.vdash .chip.f{background:#eef5fd;border-color:#b9d4f3;color:#164f92}
+.vdash .chip.f button{background:none;border:0;padding:0 0 0 2px;line-height:1;font-size:15px;color:#164f92}
+.vdash .vd-clear{border:0;background:none;color:var(--purple);text-decoration:underline;font-size:12px;padding:2px}
+.vdash .vd-note{margin:10px 0 0;font-size:12.5px;color:var(--ink2);display:grid;gap:4px}
+.vdash .vd-note p{margin:0}
+.vdash .vd-foot{margin-top:10px;font-size:12px;color:var(--mute)}
+
+/* number boxes */
+.vdash .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
+.vdash .tile{border:1px solid var(--line);border-radius:4px;padding:9px 14px 10px;background:#fff}
+.vdash .tl{font-size:12px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vdash .trow{display:flex;align-items:center;gap:16px}
+.vdash .tv{flex:none;max-width:100%;font-size:24px;font-weight:500;line-height:1.2;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vdash .trow .spk{flex:1 1 auto;max-width:240px;height:28px;margin:0;position:relative}
+.vdash .spk svg{position:absolute;inset:0;width:100%;height:100%}
+.vdash .ts{font-size:11.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vdash .mtr{height:8px;border-radius:4px;background:#cde2fb;margin:6px 0 4px;overflow:hidden}
+.vdash .mtr i{display:block;height:100%;background:var(--blue);border-radius:4px}
+
+/* chart cards: rows of 12, every row 300 px */
+.vdash .cards{position:relative;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-rows:300px;gap:10px;margin-top:10px}
+.vdash .cards>.cd{grid-column:span var(--sp,4)}
+.vdash .cd{position:relative;border:1px solid var(--line);border-radius:4px;background:#fff;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.vdash .chd{display:flex;gap:6px;align-items:center;padding:10px 12px 4px 14px;min-height:40px}
+.vdash .chd h3{margin:0;font-size:13.5px;font-weight:500;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
+.vdash .info{flex:none;width:16px;height:16px;border-radius:8px;border:1px solid #c9cad0;color:var(--mute);font:700 10px/14px Roboto,sans-serif;text-align:center;cursor:help;user-select:none}
+.vdash .info:hover,.vdash .info:focus-visible{border-color:var(--blue);color:var(--blue)}
+.vdash .cb{padding:4px 12px 12px;flex:1 1 0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.vdash .fig{position:relative;flex:1 1 0;min-height:0}
+.vdash .fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.vdash .vd-aside{flex:1 1 0;display:grid;place-items:center;text-align:center;color:var(--mute);font-size:12.5px;padding:0 24px;border:1px dashed #dcdce0;border-radius:4px;margin:4px 0 0}
+
+/* bars across (a list of buttons) and stacked rows */
+.vdash .hb{display:grid;gap:2px}
+.vdash .hbr{display:grid;grid-template-columns:minmax(70px,38%) minmax(0,1fr) auto;align-items:center;gap:8px;border:0;background:none;padding:2px 4px;border-radius:3px;text-align:left;font-size:12px;width:100%}
+.vdash button.hbr:hover,.vdash button.hbr:focus-visible{background:#f2f6fc}
+.vdash div.hbr{cursor:default}
+.vdash .hbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.vdash .hbt{height:14px;position:relative}
+.vdash .hbt i{position:absolute;left:0;top:0;bottom:0;background:var(--blue);border-radius:0 4px 4px 0;min-width:2px}
+.vdash .hbr.gy .hbt i{background:var(--grey)}
+.vdash .hbr.dm .hbt i{opacity:.28}
+.vdash .hbr.sel .hbl{font-weight:700}
+.vdash .hbv{min-width:3.6em;text-align:right;font-variant-numeric:tabular-nums;color:var(--ink2)}
+.vdash .sbr{display:grid;grid-template-columns:minmax(70px,34%) minmax(0,1fr) auto;align-items:center;gap:8px;padding:3px 4px;font-size:12px}
+.vdash .sbt{display:flex;height:14px}
+.vdash .sbt button{border:0;padding:0;height:100%;margin-right:2px;min-width:2px}
+.vdash .sbt button:last-child{border-radius:0 4px 4px 0}
+.vdash .sbt button.dm{opacity:.28}
+.vdash .sbt button:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.vdash .sleg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--ink2);margin:0 0 6px 4px}
+.vdash .sleg span{display:inline-flex;align-items:center;gap:5px}
+.vdash .sleg i{width:10px;height:10px;border-radius:2px;flex:none}
+.vdash .hleg{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:11.5px;color:var(--mute);margin-top:2px}
+.vdash .hleg i{width:14px;height:10px;display:inline-block;border-radius:2px}
+
+/* donut / pie with its list */
+.vdash .pie{display:grid;grid-template-columns:minmax(120px,42%) minmax(0,1fr);gap:12px;align-items:center;flex:1 1 0;min-height:0}
+.vdash .pie .fig{flex:none;height:200px}
+.vdash .lg{list-style:none;margin:0;padding:0;display:grid;gap:3px;font-size:12px}
+.vdash .lg li>*{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:7px;align-items:center;width:100%;border:0;background:none;padding:2px 3px;border-radius:3px;text-align:left;font-size:12px}
+.vdash .lg li>button:hover{background:#f2f6fc}
+.vdash .lg i{width:10px;height:10px;border-radius:2px}
+.vdash .lg span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vdash .lg em{font-style:normal;color:var(--ink2);font-variant-numeric:tabular-nums}
+.vdash .lg .dm{opacity:.4}
+
+/* inside the drawings */
+.vdash svg .ax{stroke:#c3c2b7;stroke-width:1}
+.vdash svg .gl{stroke:#ececea;stroke-width:1}
+.vdash svg .mk{fill:var(--blue)}
+.vdash svg .mk.gy{fill:var(--grey)}
+.vdash svg .mk.dm{opacity:.28}
+.vdash svg .mk.lt{fill:var(--blue2)}
+.vdash svg .ln{fill:none;stroke:var(--blue);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.vdash svg .ln.dash{stroke-dasharray:3 5;opacity:.7}
+.vdash svg .ar{fill:var(--blue);opacity:.1}
+.vdash svg .cv{fill:none;stroke:var(--blue);stroke-width:2}
+.vdash svg text{font:11.5px Roboto,"Segoe UI",sans-serif;fill:var(--ink2);paint-order:stroke;stroke:#fff;stroke-width:3px}
+.vdash svg text.xl,.vdash svg text.yl{fill:var(--mute)}
+.vdash svg .hit{fill:transparent;outline:none}
+.vdash svg [data-k]{cursor:pointer}
+.vdash svg .hit:focus-visible{stroke:var(--blue);stroke-width:2}
+.vdash svg .xh{stroke:#9a9aa1;stroke-width:1}
+.vdash svg .xd{fill:var(--blue);stroke:#fff;stroke-width:2}
+.vdash svg .sl{stroke:#fff;stroke-width:2}
+.vdash svg .sl.dm{opacity:.3}
+.vdash svg text.in{fill:#fff;stroke:none;pointer-events:none}
+.vdash svg text.in.dk{fill:var(--ink)}
+.vdash svg text.ctr{fill:var(--ink);stroke:none;font-size:18px;font-weight:500;pointer-events:none}
+.vdash svg text.ctr2{fill:var(--mute);stroke:none;font-size:11px;pointer-events:none}
+.vdash svg .tm{stroke:#fff;stroke-width:2;outline:none}
+.vdash svg .tm.dm,.vdash svg .hc.dm{opacity:.3}
+.vdash svg .hc{outline:none}
+.vdash svg .tm:focus-visible,.vdash svg .hc:focus-visible{stroke:var(--ink);stroke-width:2}
+
+/* no records, one record, cannot be shown */
+.vdash .vd-empty{border:1px dashed #d6d6da;border-radius:4px;padding:28px;margin-top:12px;text-align:center;color:var(--ink2)}
+.vdash .vd-empty h3{margin:0 0 6px;font-size:15px;color:var(--ink);font-weight:500}
+.vdash .vd-empty p{margin:0}
+.vdash .vd-empty .vd-wait{margin-top:14px}
+
+/* the tooltip (fixed, follows the pointer) */
+.vdash .vd-tip{position:fixed;z-index:1000;pointer-events:none;background:#212529;color:#fff;font-size:12px;line-height:1.35;padding:6px 9px;border-radius:4px;max-width:320px;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+.vdash .vd-tip b{font-weight:600}
+
+/* designing (round 2b): the tools, the chart's buttons on hover, the edge to pull, moving, "Add a chart", the message at the bottom */
+.vdash .vd-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end}
+.vdash .vd-tools:empty{display:none}
+.vdash.vd-design .vd-tools{margin-bottom:8px}
+.vdash .ob{border:1px solid #c9b3d6;background:#fff;color:var(--purple);border-radius:3px;height:30px;padding:0 12px;font-size:12.5px;display:inline-flex;align-items:center;gap:6px}
+.vdash .ob:hover{background:var(--lav)}
+.vdash .ob svg{width:14px;height:14px}
+.vdash .ob[hidden]{display:none}
+.vdash.vd-design .cards .chd h3{cursor:grab;user-select:none}
+.vdash.vd-design .cards{user-select:none}
+.vdash .ck{position:absolute;top:6px;right:8px;display:flex;gap:2px;align-items:center;background:#fff;box-shadow:-14px 0 10px #fff;border-radius:4px;opacity:0;pointer-events:none;transition:opacity .15s;z-index:2}
+.vdash .cd:hover .ck,.vdash .cd:focus-within .ck{opacity:1;pointer-events:auto}
+.vdash .ck button{width:28px;height:28px;border:1px solid transparent;background:none;border-radius:3px;display:grid;place-items:center;color:#555;padding:0}
+.vdash .ck button:hover{background:var(--soft)}
+.vdash .ck button[aria-pressed=true]{border-color:#c9b3d6;background:var(--lav);color:var(--purple)}
+.vdash .ck button:disabled{opacity:.3;cursor:default}
+.vdash .ck svg{width:15px;height:15px}
+.vdash .vsep{width:1px;height:18px;background:var(--line);margin:0 3px}
+.vdash .rzx{position:absolute;top:44px;bottom:12px;right:0;width:10px;cursor:col-resize;z-index:3}
+.vdash .rzx::after{content:"";position:absolute;border-radius:2px;background:#c9b3d6;opacity:0;transition:opacity .15s;right:2px;top:50%;width:3px;height:30px;margin-top:-15px}
+.vdash .cd:hover .rzx::after{opacity:1}
+.vdash .rzx:hover::after{background:var(--purple)}
+.vdash .cd.dragging{opacity:.35}
+.vdash .dmark{position:absolute;z-index:6;background:var(--purple);border-radius:2px;pointer-events:none}
+.vdash .dmark span{position:absolute;left:50%;top:-24px;transform:translateX(-50%);background:var(--purple);color:#fff;font-size:11.5px;padding:2px 9px;border-radius:10px;white-space:nowrap}
+.vdash .dchip{position:fixed;z-index:1001;pointer-events:none;background:#2b2830;color:#fff;font-size:12px;padding:4px 10px;border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,.25);max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.vd-moving,body.vd-moving *{cursor:grabbing!important;user-select:none}
+body.vd-sizing,body.vd-sizing *{cursor:col-resize!important;user-select:none}
+body.vd-moving .vdash .ck,body.vd-sizing .vdash .ck{opacity:0!important;pointer-events:none!important}
+.vdash .add{border-style:dashed;display:grid;background:#fcfcfd}
+.vdash .cards .add{overflow:auto}
+.vdash .addb{border:0;background:none;color:var(--purple);font-size:13px;display:flex;align-items:center;justify-content:center;gap:8px;min-height:100%;width:100%}
+.vdash .addb svg{width:16px;height:16px}
+.vdash .addbar{margin-top:10px}
+.vdash .addbar.alt{display:none}
+.vdash .addbar .addb{min-height:40px}
+.vdash .addl{padding:10px 12px;display:grid;gap:6px;align-content:start}
+.vdash .addl h4{margin:0 0 2px;font-size:12.5px;font-weight:500;display:flex;justify-content:space-between}
+.vdash .addl h4 button{border:0;background:none;color:var(--mute);font-size:16px;line-height:1;padding:0 2px}
+.vdash .addl p{margin:0;color:var(--mute);font-size:12.5px}
+.vdash .addl .it{display:grid;gap:1px;text-align:left;border:1px solid var(--line);border-radius:3px;background:#fff;padding:7px 10px;font-size:12.5px}
+.vdash .addl .it:hover{border-color:#c9b3d6;background:var(--lav)}
+.vdash .addl .it span{font-size:11.5px;color:var(--mute)}
+.vdash .vd-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2b2830;color:#fff;border-radius:5px;padding:10px 14px;font-size:13px;z-index:1002;display:flex;gap:14px;align-items:center;max-width:min(620px,92vw)}
+.vdash .vd-toast[hidden]{display:none}
+.vdash .vd-toast button{background:none;border:0;color:#ffd166;font-weight:700;padding:0}
+
+/* the Design window (over the whole screen, above the Form Builder's settings window - Form.io's dialog is z-index 10000;
+   outside .vdash, so its own names) */
+.vdash-ds{position:fixed;inset:0;z-index:100000;background:rgba(24,18,30,.55);display:flex;padding:16px;font:13px/1.4 Roboto,"Segoe UI",system-ui,sans-serif;color:#212529}
+.vdash-dsbox{background:#fff;border-radius:6px;flex:1;display:flex;flex-direction:column;min-height:0;min-width:0;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.vdash-dsh{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 14px;border-bottom:1px solid #e2e2e6}
+.vdash-dsh b{font-size:15px;font-weight:500}
+.vdash-dsmeta{font-size:12px;color:#83868d}
+.vdash-sp{flex:1}
+.vdash-ob{border:1px solid #c9b3d6;background:#fff;color:#7b2f8f;border-radius:3px;height:30px;padding:0 14px;font:inherit;font-size:12.5px;cursor:pointer}
+.vdash-ob:hover{background:#f3eaf7}
+.vdash-ob-main{background:#6e3d8c;color:#fff;border-color:#6e3d8c}
+.vdash-ob-main:hover{background:#5f3279}
+.vdash-dsbody{flex:1;min-height:0;overflow:auto;padding:12px}
+
+/* narrower places: two columns, then one (the component's width, not the window's) */
+@container (max-width:1200px){.vdash .cards{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:dense}.vdash .cards>.cd{grid-column:span 1}.vdash .cards>.cd.w{grid-column:span 2}
+  .vdash .cards .add.fill{display:none}.vdash .addbar.alt{display:grid}.vdash .rzx{display:none}.vdash.vd-design .cards .chd h3{cursor:default}}
+@container (max-width:760px){.vdash .cards{grid-template-columns:minmax(0,1fr)}.vdash .cards>.cd{grid-column:1/-1!important}.vdash .tiles{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+@media (prefers-reduced-motion:reduce){.vdash .vd-main{transition:none}}

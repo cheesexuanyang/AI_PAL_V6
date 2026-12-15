@@ -1,0 +1,20 @@
+# D-FINE M's own Python on the GPU VM (phase 2 of several models per run, 7 Dec 2026). setup_dfine.ps1 installs it:
+#   C:\train\venv_dfine\Scripts\python.exe -m pip install -r C:\train\requirements-dfine.txt
+# torch/torchvision: the CUDA 12.6 builds, the same versions as RF-DETR's venv (requirements-vm.txt; without the pin pip
+# takes PyPI's CPU-only torch). The rest: D-FINE's requirements.txt (commit 956d1709) at the versions tested on the office
+# PC (CPU, Python 3.14) on 7 Dec 2026, plus matplotlib (D-FINE imports it but doesn't list it) and azure-storage-blob (the
+# cloud, as for RF-DETR). Not pycocotools: faster-coco-eval stands in for it (train_dfine.py).
+--extra-index-url https://download.pytorch.org/whl/cu126
+torch==2.14.1+cu126
+torchvision==0.29.1+cu126
+faster-coco-eval==1.8.1
+PyYAML==6.0.4
+tensorboard==2.22.0
+scipy==1.18.1
+calflops==0.3.2
+transformers==5.26.0
+loguru==0.8.0
+matplotlib==3.11.2
+numpy==2.5.5
+pillow==13.0.0
+azure-storage-blob==12.31.0

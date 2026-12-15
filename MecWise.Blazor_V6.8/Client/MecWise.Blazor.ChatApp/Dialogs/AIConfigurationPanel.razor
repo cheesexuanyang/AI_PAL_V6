@@ -1,0 +1,173 @@
+﻿@implements IDialogContentComponent<AnswerGenerationConfiguration>
+@using MecWise.Blazor.ChatApp.Dialogs.Models;
+@using Microsoft.Fast.Components.FluentUI;
+@using MecWise.Blazor.Entities.ChatApp;
+
+<FluentDialogBody>
+    <div style="height: 2%;"></div>
+    <h3 style="text-align: center;">Configure Answer Generation</h3>
+
+    <!-- User Persona -->
+    <FluentTextField @bind-Value="@Content.UserPersona" style="@($"width: 100%; font-size:{fontSize};")">
+        <strong>User Persona:</strong>
+    </FluentTextField>
+    <br />
+    <!-- System Persona -->
+    <FluentTextField @bind-Value="@Content.SystemPersona" style="@($"width: 100%; font-size:{fontSize};")">
+        <strong>System Persona:</strong>
+    </FluentTextField>
+
+    @if (!Content.IsGpt5)
+    {
+        <!-- Response Length -->
+        <p style="font-size: 14px;"><strong>Response Length:</strong></p>
+        <FluentStack Orientation="Orientation.Horizontal" style="width: 100%; justify-content: center; margin-bottom: 20px;">
+            <FluentButton Appearance="@GetButtonStyle(Content.ResponseLength == 1024)"
+                          style="width: 100%;"
+                          @onclick="() => SetResponseLength(1024)">Succinct</FluentButton>
+            <FluentButton Appearance="@GetButtonStyle(Content.ResponseLength == 2048)"
+                          style="width: 100%;"
+                          @onclick="() => SetResponseLength(2048)">Standard</FluentButton>
+            <FluentButton Appearance="@GetButtonStyle(Content.ResponseLength == 3072)"
+                          style="width: 100%;"
+                          @onclick="() => SetResponseLength(3072)">Thorough</FluentButton>
+        </FluentStack>
+
+        <!-- Temperature -->
+        <p style="font-size: 14px;"><strong>Conversation Type (Temperature):</strong></p>
+        <FluentStack Orientation="Orientation.Horizontal" style="width: 100%; justify-content: center; margin-bottom: 20px;">
+            <FluentButton Appearance="@GetButtonStyle(Content.Temperature.Equals(1.0m))"
+                          style="width: 100%;"
+                          @onclick="() => SetTemperature(1.0m)">Creative</FluentButton>
+            <FluentButton Appearance="@GetButtonStyle(Content.Temperature.Equals(0.6m))"
+                          style="width: 100%;"
+                          @onclick="() => SetTemperature(0.6m)">Balanced</FluentButton>
+            <FluentButton Appearance="@GetButtonStyle(Content.Temperature.Equals(0m))"
+                          style="width: 100%;"
+                          @onclick="() => SetTemperature(0)">Precise</FluentButton>
+        </FluentStack>
+    }
+
+    @* The Active Screen toggle moved to Chat.razor's More > DISPLAY menu, alongside Show Query.
+       Content.ActiveScreenFlag is still the backing value — only the control moved. *@
+
+    <!-- Strictly Data Source Flag -->
+    <FluentSwitch @bind-Value="StrictlyDataSourceToggle"
+                  Label="Strictly Use Selected Data Sources:"
+                  style="font-size: 1rem; font-weight:bold; width: 100%;" />
+
+    <!-- Data Source Selection Section -->
+    <h4 style="margin-top: 20px;">Select Data Sources:</h4>
+    @if (Content.DataSourceList.Any())
+    {
+        // Display Default sources first
+        @foreach (var indexGroup in Content.DataSourceList
+       .Where(ds => ds.INDX_NAME != "Database Sources")
+       .GroupBy(ds => ds.INDX_NAME))
+        {
+            <div style="border: 1px solid #ccc; border-radius: 8px; padding: 10px; margin-bottom: 10px;">
+                <h5 style="font-weight: bold; font-size: 16px;">@indexGroup.Key</h5>
+
+                @foreach (var dataSource in indexGroup)
+                {
+                    @foreach (var source in dataSource.DATA_SRC) // Ensure this loops through each source inside DATA_SRC list
+                    {
+                        <div style="margin-left: 15px;">
+                            <FluentCheckbox Label="@source"
+                                            Value="@IsDataSourceSelected(indexGroup.Key, source)"
+                                            @onchange="(e) => OnDataSourceSelectionChanged(indexGroup.Key, source, e.Value)" />
+                        </div>
+                    }
+                }
+            </div>
+        }
+
+        // Display Database Sources separately
+        var sqlSources = Content.DataSourceList.Where(ds => ds.INDX_NAME == "Database Sources").ToList();
+        if (sqlSources.Any())
+        {
+            <div style="border: 1px solid #ccc; border-radius: 8px; padding: 10px; margin-bottom: 10px;">
+                <h5 style="font-weight: bold; font-size: 16px;">Database Sources</h5>
+                @foreach (var sqlSource in sqlSources)
+                {
+                    <div style="margin-left: 15px;">
+                        <FluentCheckbox Label="@sqlSource.TITLE"
+                                        Value="@IsDataSourceSelected("Database Sources", sqlSource.SYS_MSG)"
+                                        @onchange="(e) => OnDataSourceSelectionChanged(sqlSource.INDX_NAME, sqlSource.SYS_MSG, e.Value)" />
+                    </div>
+                }
+            </div>
+        }
+    }
+    else
+    {
+        <p>No data sources available.</p>
+    }
+</FluentDialogBody>
+
+
+@code {
+    [Parameter]
+    public AnswerGenerationConfiguration Content { get; set; } = default!;
+    private string fontSize = "1.25rem";
+
+    private void SetResponseLength(int length) => Content.ResponseLength = length;
+
+    private void SetTemperature(decimal temperature) => Content.Temperature = temperature;
+
+    private Appearance GetButtonStyle(bool isActive) => isActive ? Appearance.Accent : Appearance.Neutral;
+
+    private bool StrictlyDataSourceToggle
+    {
+        get => Content.StrictlyDataSourceFlag == 1;
+        set => Content.StrictlyDataSourceFlag = value ? 1 : 0;
+    }
+
+    private bool IsDataSourceSelected(string indxName, string dataSource)
+    {
+        return Content.SelectedOptions.ContainsKey(indxName) && Content.SelectedOptions[indxName].Contains(dataSource);
+    }
+
+    private void OnDataSourceSelectionChanged(string indxName, string dataSource, object isSelected)
+    {
+        if (!Content.SelectedOptions.ContainsKey(indxName))
+        {
+            Content.SelectedOptions[indxName] = new List<string> { dataSource };
+        }
+        else
+        {
+            if (Content.SelectedOptions[indxName].Contains(dataSource))
+            {
+                Content.SelectedOptions[indxName].Remove(dataSource);
+                if (!Content.SelectedOptions[indxName].Any())
+                {
+                    Content.SelectedOptions.Remove(indxName);
+                }
+            }
+            else
+            {
+                Content.SelectedOptions[indxName].Add(dataSource);
+            }
+        }
+        LogSelectedOptions();
+    }
+
+
+    private void LogSelectedOptions()
+    {
+        Console.WriteLine("Selected Options:");
+        foreach (var kvp in Content.SelectedOptions)
+        {
+            Console.WriteLine($"Index Name: {kvp.Key}");
+            Console.WriteLine($"Selected Data Sources: {string.Join(", ", kvp.Value)}");
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (Content.SelectedOptions == null)
+        {
+            Content.SelectedOptions = new Dictionary<string, List<string>>();
+        }
+    }
+}

@@ -1,0 +1,324 @@
+/* Message-bubble content. The bubble HTML (tables from the SQL tool, pre blocks from
+   Show Query) is injected via MarkupString, so it never gets Blazor's scope attribute —
+   every selector below needs ::deep to reach it. */
+
+.agent-msg ::deep table {
+    border-collapse: collapse;
+    max-width: 100%;
+    margin: 6px 0;
+    background: #fff;
+}
+
+.agent-msg ::deep th,
+.agent-msg ::deep td {
+    border: 1px solid #ddd;
+    padding: 4px 10px;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.agent-msg ::deep th {
+    background: #e9edf5;
+}
+
+.agent-msg ::deep pre {
+    max-width: 100%;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+/* ---- Suggested replies ----
+   The card of clickable choices pinned between the transcript and the composer. These are plain
+   elements in ChatAgent.razor (not injected HTML), so they carry the scope attribute and need
+   no ::deep. */
+
+.agent-options {
+    flex-shrink: 0; /* the transcript above gives up the height, so rows never render half-cut */
+    margin-top: 8px;
+    padding: 12px;
+    border: 1px solid #e0e0e0;
+    border-radius: 12px;
+    background: #fff;
+    /* A long list scrolls inside the card instead of pushing the message box off a short overlay */
+    max-height: 40vh;
+    overflow-y: auto;
+}
+
+.agent-options-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #555;
+}
+
+.agent-options-close {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    padding: 0;
+    background: none;
+    border: none;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.agent-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    margin-bottom: 8px;
+    padding: 12px 14px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: #f4f4f4;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.agent-option:last-child {
+    margin-bottom: 0;
+}
+
+.agent-option:hover:enabled {
+    background: #eaefff;
+    border-color: #3965e9;
+}
+
+.agent-option:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+/* Position marker so the list is easy to scan and refer to ("the second one").
+   Deliberately NOT a keyboard shortcut: the message box owns the digit keys. */
+.agent-option-num {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: #dcdcdc;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #444;
+}
+
+/* min-width: 0 lets a long choice wrap inside the row instead of stretching it */
+.agent-option-text {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Agent picker in the toolbar: shrinks (ellipsizing the selected agent name)
+   instead of overflowing when the popup is narrow. Same recipe as the model
+   select in Chat.razor.css. NOTE: no overflow:hidden on the host — it would
+   clip the open option list, which renders inside the element's box. */
+#agentToolbar ::deep #agentChatSelect {
+    flex: 1 1 auto;
+    min-width: 4em;
+}
+
+#agentToolbar ::deep #agentChatSelect::part(control) {
+    min-width: 0;
+    overflow: hidden;
+}
+
+#agentToolbar ::deep #agentChatSelect::part(selected-value) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* "Agent:" title rendered inside the closed field — costs no toolbar space */
+#agentToolbar ::deep #agentChatSelect::part(selected-value)::before {
+    content: "Agent: ";
+    font-weight: bold;
+    color: #666;
+}
+
+/* Option list sizes to its content so full agent names stay readable;
+   capped height with its own scrollbar so a long agent list scrolls
+   internally instead of scrolling the page */
+#agentToolbar ::deep #agentChatSelect::part(listbox) {
+    min-width: 220px;
+    max-width: 320px;
+    width: max-content;
+    max-height: 40vh;
+    overflow-y: auto;
+}
+
+/* ---- The reply being written ----
+   A status line while the agent works (an icon per kind and words with a soft sweeping
+   highlight), then the answer under a small "Thought for 6s" note, with a blinking caret after
+   the last word. The icons and the caret arrive as markup, so they need ::deep. */
+
+.agent-status {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 22px;
+    font-size: 0.95em;
+}
+
+/* The status shown under words already written (a tool started part-way through) */
+.agent-msg div + .agent-status {
+    margin-top: 8px;
+}
+
+.agent-status-icon {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    display: grid;
+    place-items: center;
+    color: #0f6cbd;
+}
+
+.agent-status-icon ::deep svg {
+    display: block;
+    width: 18px;
+    height: 18px;
+}
+
+.agent-status-thinking ::deep svg,
+.agent-status-working ::deep svg {
+    animation: agentTwinkle 2.4s ease-in-out infinite;
+}
+
+.agent-status-data ::deep svg {
+    animation: agentBob 1.1s ease-in-out infinite;
+}
+
+.agent-status-docs ::deep svg,
+.agent-status-form ::deep svg {
+    animation: agentTilt 1.4s ease-in-out infinite;
+}
+
+.agent-status-calendar ::deep svg,
+.agent-status-photo ::deep svg,
+.agent-status-screen ::deep svg {
+    animation: agentPulse 1.4s ease-in-out infinite;
+}
+
+.agent-status-writing ::deep svg {
+    animation: agentScribble 0.9s ease-in-out infinite;
+}
+
+.agent-status-text {
+    background: linear-gradient(90deg, #66708a 0%, #66708a 38%, #16213d 50%, #66708a 62%, #66708a 100%);
+    background-size: 250% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: agentShimmer 1.8s linear infinite, agentFadeIn 0.25s ease;
+}
+
+.agent-thought {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    font-size: 0.75rem;
+    color: #8a8a8a;
+}
+
+.agent-msg ::deep .agent-caret {
+    display: inline-block;
+    width: 2px;
+    height: 1.05em;
+    margin-left: 2px;
+    vertical-align: -0.15em;
+    background: #0f6cbd;
+    animation: agentBlink 1s steps(1) infinite;
+}
+
+@keyframes agentShimmer {
+    from { background-position: 100% 0; }
+    to { background-position: 0% 0; }
+}
+
+@keyframes agentFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes agentBlink {
+    50% { opacity: 0; }
+}
+
+@keyframes agentTwinkle {
+    0% { transform: rotate(0deg) scale(0.82); }
+    50% { transform: rotate(90deg) scale(1.06); }
+    100% { transform: rotate(180deg) scale(0.82); }
+}
+
+@keyframes agentBob {
+    0%, 100% { transform: translateY(1px); }
+    50% { transform: translateY(-2px); }
+}
+
+@keyframes agentTilt {
+    0%, 100% { transform: rotate(-7deg); }
+    50% { transform: rotate(7deg); }
+}
+
+@keyframes agentPulse {
+    0%, 100% { transform: scale(0.9); }
+    50% { transform: scale(1.08); }
+}
+
+@keyframes agentScribble {
+    0%, 100% { transform: translate(0, 0) rotate(0deg); }
+    30% { transform: translate(1px, -1px) rotate(-9deg); }
+    70% { transform: translate(-1px, 1px) rotate(7deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-status-text {
+        animation: none;
+        background: none;
+        color: #66708a;
+    }
+
+    .agent-status-icon ::deep svg,
+    .agent-msg ::deep .agent-caret {
+        animation: none;
+    }
+}
+
+/* ---- Short screens ----
+   On a laptop-height window the toolbar, the header and a four-row message box leave the
+   conversation only a few lines. Same breakpoint as the .chat-popup-center rule in
+   AIChatButton.razor.css, which makes the overlay itself taller.
+
+   Deliberately CSS-only: the site can take these rules without a new ChatApp.dll. */
+
+@media (max-height: 800px) {
+    /* The transcript header (agent name, model) is pinned by an inline position: sticky in
+       ChatAgent.razor; !important lets this win so the header scrolls away with the
+       conversation instead of covering the answers. The name is still in the toolbar's picker. */
+    #agent-chatbox > div:first-child {
+        position: static !important;
+    }
+
+    /* Two rows instead of four: two lines at the box's 1.5 line-height, plus its padding
+       (6px top and bottom) and border (1px top and bottom). Rows="4" sets the height
+       inside the component, so it has to be overridden through the part. */
+    #agentInputDropArea ::deep #agentUserInput::part(control) {
+        height: calc(3em + 14px);
+    }
+
+    /* A smaller cap so a long list of suggested replies can't squeeze the conversation shut */
+    .agent-options {
+        max-height: 30vh;
+    }
+}

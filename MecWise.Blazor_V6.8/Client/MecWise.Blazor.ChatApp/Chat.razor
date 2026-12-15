@@ -1,0 +1,2323 @@
+@page "/aichatbot"
+@using System.Collections.Generic;
+@using System.Diagnostics;
+@using System.IO
+@using System.Text;
+@using Microsoft.Extensions.Configuration
+@using Microsoft.Fast.Components.FluentUI
+@using MecWise.Blazor.ChatApp.Models
+@using MecWise.Blazor.ChatApp.Dialogs;
+@using MecWise.Blazor.ChatApp.Dialogs.Models;
+@using Microsoft.AspNetCore.Components.Web;
+@using MecWise.Blazor.Common;
+@using MecWise.Blazor.Components;
+@using Microsoft.JSInterop
+@using Newtonsoft.Json.Linq;
+@using MecWise.Blazor.Entities.ChatApp;
+@using System.Text.RegularExpressions
+@inject IJSRuntime JS
+@inject IDialogService DialogService
+@inject IMessageService MessageService
+@inject SessionState Session;
+@inject AiChatUiService AiChatUiService
+@inherits Microsoft.AspNetCore.Components.ComponentBase
+
+
+@if (aipalAllowed == null)
+{
+    <div style="height: 100%; display: flex; align-items: center; justify-content: center;">
+        <FluentProgressRing></FluentProgressRing>
+    </div>
+}
+else if (aipalAllowed == false)
+{
+    @* Agents granted, AIPal not: the panel is the agent picker. *@
+    <div style="@($"margin: auto; width: 90%; height: 100%; padding-top: 10px; padding-bottom: 10px; box-sizing: border-box; font-size: {fontSize}; display: flex; flex-direction: column;")">
+        <h4 style="margin: 0 0 10px 0; font-weight: bold;">Select an Agent</h4>
+        @AgentPickerBody
+    </div>
+}
+else
+{
+<div style="@($"margin: auto; width: 90%; height: 100%; padding-top: 10px; padding-bottom: 10px; box-sizing: border-box; font-size: {fontSize}; position: relative; display: flex; flex-direction: column;")">
+    <FluentDialogProvider />
+    <FluentMessageBarContainer Section="MESSAGES_TOP" />
+    @*    <FluentButton OnClick="@AddInTopBar_Sample" Appearance="Appearance.Accent">Add on top</FluentButton> *@
+    @*             <FluentButton OnClick="@TEST_SCREEN" Appearance="Appearance.Accent">TEST</FluentButton> *@
+    @* <FluentButton @onclick="ToggleAdminViewButton" style="position: absolute; top: 10px; right: 10px; opacity: 0.5;">
+        <FluentIcon Icon=Icons.Filled.Size16.EyeOff Color="@Color.Neutral" />
+    </FluentButton> *@
+
+
+    <!-- Toolbar Row: model selection + New + Chat + Adjust + more menu -->
+    <!-- #chatToolbarContainer / .btn-label-* collapse styling lives in Chat.razor.css -->
+
+    <div id="chatToolbarContainer">
+    @* No flex-wrap here: with wrap, the browser assigns lines using the select's
+       natural width (~250px) BEFORE shrinking, so it wraps instead of ellipsizing *@
+    <div style="display: flex; flex-direction: row; align-items: center; gap: 8px; min-width: 0;">
+        @* Select sizing (fixed base width, grows only once all button labels are expanded)
+           lives in Chat.razor.css — do not add inline flex/width here, it would override it *@
+        <FluentSelect Id="chatbotVerSelect"
+                      Items="@userChatbotVerLs"
+                      OptionValue="@(c => c.RUN_NO)"
+                      OptionText="@(c => $"{c.MDL_NAME}")"
+                      @bind-SelectedOption="currentChatbotVer"
+                      @onchange="OnChatbotVersionChanged">
+        </FluentSelect>
+
+        <div style="display: flex; flex-direction: row; align-items: center; gap: 8px; margin-left: auto;">
+            <FluentButton @onclick="@NewChat" Appearance="Appearance.Outline" Title="New chat">
+                <FluentIcon Icon=Icons.Filled.Size16.ChatAdd Color="@Color.Accent" />
+                <b class="toolbar-btn-label btn-label-new">New</b>
+            </FluentButton>
+            <FluentButton @onclick="@(() => OpenPanelRightAsync("ChatList"))" Appearance="Appearance.Outline" Title="Chats">
+                <FluentIcon Icon=Icons.Filled.Size16.ChatMultiple Color="@Color.Accent" />
+                <b class="toolbar-btn-label btn-label-chat">Chat</b>
+            </FluentButton>
+            <FluentButton @onclick="@(() => OpenPanelRightAsync("AnswerGenerationConfiguration"))" Appearance="Appearance.Outline" Title="Adjust answer generation">
+                <FluentIcon Icon=Icons.Filled.Size16.Settings Color="@Color.Accent" />
+                <b class="toolbar-btn-label btn-label-adjust">Adjust</b>
+            </FluentButton>
+
+            <div style="position: relative;">
+                <FluentButton @onclick="ToggleMoreMenu" Appearance="Appearance.Outline" Title="More options">
+                    <FluentIcon Icon=Icons.Filled.Size16.MoreVertical Color="@Color.Neutral" />
+                    <b class="toolbar-btn-label btn-label-more">More</b>
+                </FluentButton>
+
+                @if (moreMenuOpen)
+                {
+                    @* Invisible backdrop: closes the menu when clicking anywhere outside *@
+                    <div style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 14;" @onclick="CloseMoreMenu"></div>
+
+                    <div style="position: absolute; top: 100%; right: 0; margin-top: 6px; z-index: 15; background: #ffffff; border: 1px solid #e0e0e0; border-radius: 10px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); min-width: 220px; padding: 10px;">
+                        <div style="font-size: 0.7rem; font-weight: bold; color: #999; letter-spacing: 0.5px; padding: 0 2px 6px 2px;">DISPLAY</div>
+
+                        @if (environment.ToStr().Equals("development"))
+                        {
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 2px;">
+                                <span style="white-space: nowrap; font-size: 1rem;">Info Mode</span>
+                                <FluentSwitch @bind-Value=infoMode />
+                            </div>
+                        }
+
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 2px;">
+                            <span style="white-space: nowrap; font-size: 1rem;">Show Query</span>
+                            <FluentSwitch @bind-Value=showQuery />
+                        </div>
+
+                        @* Lets the AI read the record on the screen behind the chat. Moved here from
+                           the AI Configuration panel so it sits with the other per-conversation toggles. *@
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 2px;">
+                            <span style="white-space: nowrap; font-size: 1rem;">Active Screen</span>
+                            <FluentSwitch @bind-Value=ActiveScreenToggle />
+                        </div>
+
+                        <div style="border-top: 1px solid #e0e0e0; margin: 8px 0;"></div>
+
+                        <button style="display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 2px; background: none; border: none; border-radius: 6px; cursor: pointer; font-size: 1rem; text-align: left;"
+                                @onclick="@(() => OpenPanelFromMenu("Information"))"
+                                onmouseover="this.style.background='#f0f0f0';"
+                                onmouseout="this.style.background='none';">
+                            <FluentIcon Icon=Icons.Filled.Size16.Info Color="@Color.Neutral" />
+                            <span>Information</span>
+                        </button>
+
+                        @if (isAIAdminCheck)
+                        {
+                            @if (showAdminButton)
+                            {
+                                <div style="display: flex; align-items: center;">
+                                    <button style="display: flex; align-items: center; gap: 10px; flex: 1; padding: 8px 2px; background: none; border: none; border-radius: 6px; cursor: pointer; font-size: 1rem; text-align: left;"
+                                            @onclick="@(() => OpenPanelFromMenu("AdminPanel"))"
+                                            onmouseover="this.style.background='#f0f0f0';"
+                                            onmouseout="this.style.background='none';">
+                                        <FluentIcon Icon=Icons.Filled.Size16.ArchiveSettings Color="@Color.Neutral" />
+                                        <span>Admin</span>
+                                    </button>
+                                    <button style="background: none; border: none; cursor: pointer; padding: 6px; display: flex; align-items: center;"
+                                            title="Hide Admin"
+                                            @onclick="ToggleAdminViewButton">
+                                        <FluentIcon Icon=Icons.Filled.Size16.EyeOff Color="@Color.Neutral" />
+                                    </button>
+                                </div>
+                            }
+                            else
+                            {
+                                @* "Invisible" restore toggle: barely visible eye, admins know it's there *@
+                                <button style="background: none; border: none; cursor: pointer; padding: 6px 2px; display: flex; align-items: center; opacity: 0.2;"
+                                        @onclick="ToggleAdminViewButton">
+                                    <FluentIcon Icon=Icons.Filled.Size16.Eye Color="@Color.Neutral" />
+                                </button>
+                            }
+                        }
+
+                        @*
+                        <button style="display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 2px; background: none; border: none; border-radius: 6px; cursor: pointer; font-size: 1rem; text-align: left;"
+                                @onclick="OpenFeedbackFromMenu"
+                                onmouseover="this.style.background='#f0f0f0';"
+                                onmouseout="this.style.background='none';">
+                            <FluentIcon Icon=Icons.Filled.Size16.PersonFeedback Color="@Color.Neutral" />
+                            <span>Feedback</span>
+                        </button>
+                        *@
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+    </div>
+    <!-- Chat Box Row: flex: 1 + min-height: 0 makes the chat card absorb all
+         leftover popup height, pinning the input box to the bottom -->
+    <div style="display: flex; flex-direction: row; position: relative; flex: 1 1 0; min-height: 0;">
+        @*Chat Box*@
+        <FluentCard Width="100%" style="flex: 1 1 auto; height: auto; min-height: 0; overflow: hidden; position: relative; margin-top: 10px;">
+            <div id="chatbox-card" style="padding: 10px; height: 100%; overflow-y: auto; display: flex; flex-direction: column;">
+                <div style="padding-bottom: 5px; padding-right: 5px; padding-left: 5px; position: sticky; top: -12px; background: white; z-index: 1;">
+                    <div style="position: relative; text-align: center;">
+                        <h4 style="font-weight: bold;" class="hoverable">@currentChat.CHAT_TOPIC</h4>
+                        <h5 class="description" style="text-align: center; font-style: italic;">@currentChat.CHAT_DESC</h5>
+                    </div>
+                </div>
+
+                @if (currentChatMessages.Count == 0)
+                {
+                    <p>No messages yet.</p>
+                }
+                else
+                {
+                    foreach (var message in currentChatMessages)
+                    {
+                        @if (infoMode && message.CREA_BY == Session.UserID && message.MESG_ROLE == "User")
+                        {
+                            <div style="@($"padding: 16px; border-top-left-radius: 20px; border-top-right-radius: 20px; border-bottom-left-radius: 20px; display: inline-block; color: #FFFFFF; background : #D1D1D1; align-self: flex-end; max-width: 100%; color: #000000;text-align: right; font-size: {fontSize};")">
+                                <h4>Answer Generation Configuration</h4>
+                                <p style="margin-bottom: 5px;">Number Of Documents For Retrieval: @message.NO_OF_DOCS</p>
+                                <p style="margin-bottom: 5px;">User Persona: @message.USER_PERSONA</p>
+                                <p style="margin-bottom: 5px;">System Persona: @message.SYSTEM_PERSONA</p>
+                                <p style="margin-bottom: 5px;">Response Length: @message.RESP_LENGTH</p>
+                                <p style="margin-bottom: 5px;">Temperature: @message.AI_TEMP</p>
+                                @if (message.ListOfDataSource != null && message.ListOfDataSource.Any())
+                                {
+                                    <p style="margin-bottom: 8px; font-weight: bold;">Selected Data Source(s):</p>
+
+                                    <div style="padding: 10px;">
+                                        @foreach (SV_MF_OPENAI_DETL_DOC dataSource in message.ListOfDataSource)
+                                        {
+                                            <div style="margin-bottom: 10px; padding-bottom: 5px; border-bottom: 1px solid #ddd;">
+                                                <p style="font-size: 1rem; font-weight: bold; margin-bottom: 4px;">@dataSource.INDX_NAME</p>
+
+                                                @if (dataSource.DATA_SRC != null && dataSource.DATA_SRC.Length > 0)
+                                                {
+                                                    @foreach (var source in dataSource.DATA_SRC)
+                                                    {
+                                                        <p style="margin: 0; padding-left: 10px;">@source</p>
+                                                    }
+                                                }
+                                                else
+                                                {
+                                                    <p style="font-size: 0.9rem; color: #888; font-style: italic;">No data sources available.</p>
+                                                }
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                                else
+                                {
+                                    <p style="margin-bottom: 5px; color: #777; font-style: italic;">No data source was selected.</p>
+                                }
+
+                            </div>
+                        }
+
+                        <div style="padding: 16px; border-top-left-radius: 20px; border-top-right-radius: 20px; border-bottom-left-radius: 20px;
+                                    display: inline-block;
+                                    margin-bottom: 20px;
+                                    @((message.MESG_ROLE.Equals("User")) ? "color: #FFFFFF; background : linear-gradient(to right, #3965e9, #3331ee); align-self: flex-end; max-width: 80%;" : "background-color: #ffffff; align-self: width: 100%;")">
+                            @if (!message.Documents.IsNull())
+                            {
+                                @foreach (FileSearchInfo document in message.Documents)
+                                {
+                                    switch (document.FileType)
+                                    {
+                                        case string key when key.Contains("image"):
+                                            <img src="data:image/jpg;base64,@document.Base64Data" alt="Uploaded-Image" width="100" style="padding-bottom: 5px;" />
+                                            <br>
+                                            break;
+                                        case string key when key.Contains("pdf"):
+                                            <div style="Background: #FFFFFF; color: #000000; flex:1 1 auto; min-width: 0; padding: 10px; border-radius: 5px; max-width: 100%; width: 100%;">
+                                                <div style="text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">
+                                                    <FluentIcon Icon=Icons.Filled.Size16.DocumentPdf Color="@Color.Neutral" />
+                                                    @document.FileName
+                                                </div>
+                                            </div>
+                                            <br>
+                                            break;
+                                        case string key when key.Contains("text/plain"):
+                                            <div style="Background: #FFFFFF; color: #000000; flex:1 1 auto; min-width: 0; padding: 10px; border-radius: 5px; max-width: 100%; width: 100%;">
+                                                <div style="text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">
+                                                    <FluentIcon Icon=Icons.Filled.Size16.DocumentText Color="@Color.Neutral" />
+                                                    @document.FileName
+                                                </div>
+                                            </div>
+                                            <br>
+                                            break;
+                                        default:
+                                            <div style="Background: #FFFFFF; color: #000000; flex:1 1 auto; min-width: 0; padding: 10px; border-radius: 5px; max-width: 100%; width: 100%;">
+                                                <div style="text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">
+                                                    <FluentIcon Icon=Icons.Filled.Size16.Document Color="@Color.Neutral" />
+                                                    @document.FileName
+                                                </div>
+                                            </div>
+                                            <br>
+                                            break;
+                                    }
+                                }
+                            }
+                            <p style="margin: 0; text-align: left;">@(new MarkupString(message.MESG_CONT))</p>
+
+                            @if (waitingResponse &&
+                           message.LINE_NO == currentChatMessages
+                           .Where(m => m.MESG_ROLE == "User")
+                           .Max(m => m.LINE_NO))
+                            {
+                                <FluentProgressRing Color="#FFFFFF"></FluentProgressRing>
+                            }
+                            @if (message.MESG_ROLE.Contains("Assistant"))
+                            {
+                                <div style="margin-top: 10px; display: flex; gap: 10px; justify-content: flex-start;">
+                                    <FluentButton IconEnd="@(new Icons.Regular.Size16.ThumbLike())"
+                                                  Title="Like" />
+
+                                    <FluentButton IconEnd="@(new Icons.Regular.Size16.ThumbDislike())"
+                                                  Title="Dislike" />
+
+                                    @* @if (message.MESG_ROLE.Contains("[SQL_DOC_GEN]"))  // only for sql doc gen *@
+                                    @if (message.MESG_ROLE.Contains("Assistant"))
+                                    {
+                                        <FluentButton @onclick="() => ToggleDownloadOptions(message.LINE_NO.ToString())" IconEnd="@(new Icons.Regular.Size16.ArrowDownload())"
+                                                      Title="Download Options" />
+                                        @if (downloadOptionsVisibleFor == message.LINE_NO.ToString())
+                                        {
+                                            <div style="display: flex; gap: 10px; margin-top: 10px;">
+                                                <FluentButton Title="Download Word Document" @onclick="() => GenerateAndDownload(1, message.MESG_CONT)" Appearance="Appearance.Outline">
+                                                    <FluentIcon Icon=Icons.Filled.Size16.DocumentText />
+                                                </FluentButton>
+                                                <FluentButton Title="Download PDF Document" @onclick="() => GenerateAndDownload(2, message.MESG_CONT)" Appearance="Appearance.Outline">
+                                                    <FluentIcon Icon=Icons.Filled.Size16.DocumentPdf />
+                                                </FluentButton>
+                                                <FluentButton Title="Download Excel Document" @onclick="() => GenerateAndDownload(3, message.MESG_CONT)" Appearance="Appearance.Outline">
+                                                    <FluentIcon Icon=Icons.Filled.Size16.Table />
+                                                </FluentButton>
+
+                                            </div>
+                                        }
+                                    }
+
+
+                                </div>
+                            }
+                        </div>
+                    }
+                }
+            </div>
+        </FluentCard>
+    </div>
+    <!-- Input Box Row -->
+    <div style="display: flex; flex-direction: row; align-items: center; justify-content: space-between; position: relative;">
+        @*User Input*@
+        <FluentInputFile Id="myFileUploader"
+                         DragDropZoneVisible="false"
+                         Mode="InputFileMode.SaveToTemporaryFolder"
+                         Multiple="true"
+                         MaximumFileCount="@maxFileCount"
+                         AnchorId="MyUploadButton"
+                         MaximumFileSize="@(maxFileSize*1024*1024)"
+                         Accept=@AllowedExtensionsString
+                         @* OnProgressChange="@(e =>
+        {
+        progressPercent = e.ProgressPercent;
+        progressTitle = e.ProgressTitle;
+        })" *@
+                         OnCompleted="@OnCompletedAsync" />
+        <FluentProgress Min="0" Max="100" Visible="@(progressPercent > 0)" Value="@progressPercent" />
+        <FluentCard Width="100%">
+            @*Upload Files Icons*@
+            @if (Files.Any())
+            {
+                <div style="display: flex; flex-direction: row; flex-wrap: wrap; width: 100%; gap: 5px; padding: 0px; padding-top: 10px; padding-bottom: 10px; overflow: hidden; justify-content: flex-start; align-items: center;">
+                    @foreach (var file in Files)
+                    {
+                        <div style="position: relative; flex:1 1 auto;  min-width: 0; padding: 5px; border-radius: 5px; max-width: 20em; width: auto;">
+                            <div style="@($"text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-size: {fontSize};")">
+                                <FluentIcon Icon=Icons.Filled.Size16.Document Color="@Color.Neutral" />
+                                @file.Name
+                            </div>
+                            <button style="position: absolute; top: -10px; left: 10px; background: none; border: none;" @onclick="() => DeleteFile(file.Name)">
+                                <FluentIcon Icon=Icons.Filled.Size16.Backspace Color="@Color.Error" />
+                            </button>
+                            @if (file.Name.Contains(".sql"))
+                            {
+                                @if (docGenWaitingResponse)
+                                {
+                                    <FluentProgressRing Color="#36BCDD"></FluentProgressRing>
+                                }
+                                else
+                                {
+                                    <FluentButton @onclick="() => GenerateSQLDocumentation(file)" Appearance="Appearance.Accent">
+                                        <b style="@($"overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; font-size: {fontSize};")">Generate Documentation</b>
+                                    </FluentButton>
+                                }
+                            }
+                        </div>
+                    }
+                </div>
+            }
+
+            @*             <div style="display: flex; flex-direction: row; width: 100%; gap: 5px; padding-bottom: 10px; justify-content: space-evenly; height: auto;">
+                @if (suggestions.Any())
+                {
+                    @foreach (var suggestion in suggestions)
+                    {
+                        <FluentButton style="@($"text-align: center; box-shadow: 2px 4px 6px rgba(0, 0, 0, 0.5); border-radius: 25px; height: auto;width: auto;max-width: 17em; font-size: {fontSize};")"
+                                      @onclick="() => UpdateUserInput(suggestion)">
+                            <span style="white-space: normal; word-wrap: break-word; padding: 10px">@suggestion</span>
+                        </FluentButton>
+                    }
+                }
+            </div> *@
+            @* Suggestions Toggle *@
+            @* @if (suggestions.Any())
+            {
+                <div style="display: flex; align-items: center; justify-content: space-between; margin: 10px 0; border: 1px solid #e0e0e0; border-radius: 10px; padding: 10px; background-color: #f9f9f9; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                    <span style="font-size: 1.2rem; font-weight: 600; color: #333;">Suggestions</span>
+                    <FluentButton @onclick="ToggleSuggestionsVisibility" Appearance="Appearance.Outline" Title="Toggle Suggestions" style="border: none; background: none;">
+                        @if (suggestionsVisible)
+                        {
+                            <FluentIcon Icon=Icons.Filled.Size16.ChevronDown Color="@Color.Neutral" />
+                        }
+                        else
+                        {
+                            <FluentIcon Icon=Icons.Filled.Size16.ChevronUp Color="@Color.Neutral" />
+                        }
+                    </FluentButton>
+                </div>
+
+                @if (suggestionsVisible)
+                {
+                    <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; padding: 10px; background-color: #ffffff; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        @foreach (var suggestion in suggestions)
+                        {
+                            <FluentButton style="
+                                border: none;
+                                padding: 10px 15px;
+                                border-radius: 20px;
+                                font-size: 1rem;
+                                text-align: center;
+                                transition: all 0.3s ease-in-out;"
+                                          @onclick="() => UpdateUserInput(suggestion)"
+                                          onmouseover="this.style.transform='scale(1.05)';"
+                                          onmouseout="this.style.transform='scale(1)';">
+                                @suggestion
+                            </FluentButton>
+                        }
+                    </div>
+                }
+            } *@
+            @* Suggestions Toggle *@
+            @if (suggestions.Any())
+            {
+                <div style="text-align: center; margin-bottom: 5px; display: flex; align-items: center; justify-content: center; gap: 5px; cursor: pointer;" @onclick="ToggleSuggestionsVisibility">
+                    <span style="font-size: 0.9rem; color: #555;">Click for suggestions</span>
+                    <span style="
+            font-size: 1.5rem;
+            display: inline-block;
+            transition: transform 0.3s ease;
+            transform: @(suggestionsVisible ? "rotate(0deg)" : "rotate(180deg)");">
+                        &#9660; @* Unicode for Down Arrow *@
+                    </span>
+                </div>
+
+                @if (suggestionsVisible)
+                {
+                    <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; padding: 10px;">
+                        @foreach (var suggestion in suggestions)
+                        {
+                            <div style="display: inline-block; text-align: center;">
+                                <button style="
+                            background: #f5f5f5;
+                            border: none;
+                            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+                            border-radius: 25px;
+                            padding: 10px 15px;
+                            font-size: 1rem;
+                            cursor: pointer;
+                            transition: all 0.2s ease-in-out;"
+                                        @onclick="() => UpdateUserInput(suggestion)"
+                                        onmouseover="this.style.background='#e0e0e0';"
+                                        onmouseout="this.style.background='#f5f5f5';">
+                                    @suggestion
+                                </button>
+                            </div>
+                        }
+                    </div>
+                }
+            }
+
+            <div style="display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px; padding: 10px;">
+                <FluentTextArea @bind-Value=userInput
+                                Id="chatUserInput"
+                                Rows="4"
+                                Placeholder="Message MecWise AI"
+                                style="@($"flex: 1; width:50vw; font-size:{fontSize};")"
+                                @oninput="OnUserInputChanged"
+                                @onkeydown="OnUserInputKeyDown"></FluentTextArea>
+
+                <div style="display: flex; flex-direction: column; align-items: center; gap: 5px;">
+                    <FluentButton style="text-align: center; padding: 0; margin: 0; width: auto;" Appearance="Appearance.Outline" Title="More options" @onclick="TogglePlusMenu">
+                        <span style="display: flex; align-items: center;">
+                            <FluentIcon Icon=Icons.Filled.Size16.Add Color="@Color.Neutral" />
+                        </span>
+                    </FluentButton>
+
+                    <FluentButton style="text-align: center; padding: 0; margin: 0; width: auto;" Appearance="Appearance.Outline" @onclick="async() => await SendMessage()">
+                        <span style="display: flex; align-items: center;">
+                            <FluentIcon Icon=Icons.Filled.Size16.Send Color="@Color.Neutral" />
+                        </span>
+                    </FluentButton>
+                </div>
+            </div>
+            @*             <div style="display: flex; flex-direction: column; align-items: center; gap: 5px;">
+                <div style="text-align: center; font-style: italic;">Accepted file types: @string.Join(", ", AllowedExtensions)</div>
+                <div style="text-align: center; font-style: italic;"> Maximum upload file size: @maxFileSize MB. | Maximum number of files: @maxFileCount.</div>
+            </div> *@
+        </FluentCard>
+
+        @* Invisible full-screen backdrop: closes the plus menu when clicking anywhere outside it *@
+        @if (plusMenuOpen)
+        {
+            <div style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 9;" @onclick="ClosePlusMenu"></div>
+        }
+
+        @* Plus menu popup. Kept in the DOM (display toggled via CSS) because FluentInputFile
+           binds its click handler to #MyUploadButton once at first render. *@
+        <div style="@($"position: absolute; bottom: 100%; right: 0; margin-bottom: 6px; z-index: 10; background: #ffffff; border: 1px solid #e0e0e0; border-radius: 10px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); min-width: 260px; padding: 6px; display: {(plusMenuOpen ? "block" : "none")};")">
+            <button id="MyUploadButton"
+                    style="display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; background: none; border: none; border-radius: 6px; cursor: pointer; font-size: 1rem; text-align: left;"
+                    @onclick="ClosePlusMenu"
+                    onmouseover="this.style.background='#f0f0f0';"
+                    onmouseout="this.style.background='none';">
+                <FluentIcon Icon=Icons.Filled.Size16.ArrowUpload Color="@Color.Neutral" />
+                <span>Upload Files or Documentation</span>
+            </button>
+
+            <button style="display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; background: none; border: none; border-radius: 6px; cursor: pointer; font-size: 1rem; text-align: left;"
+                    @onclick="OpenAgentPickerAsync"
+                    onmouseover="this.style.background='#f0f0f0';"
+                    onmouseout="this.style.background='none';">
+                <b style="width: 16px; text-align: center;">@@</b>
+                <span>Select Agents</span>
+            </button>
+        </div>
+
+        @* Agent picker modal: searchable card grid of all agents; + on a card opens the agent chat *@
+        @if (agentPickerOpen)
+        {
+            <div style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.45); z-index: 20;" @onclick="CloseAgentPicker"></div>
+            <div style="position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 21; background: #ffffff; border-radius: 12px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3); width: min(90vw, 900px); max-height: 80vh; display: flex; flex-direction: column; padding: 16px; box-sizing: border-box;">
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+                    <h4 style="margin: 0; font-weight: bold;">Select an Agent</h4>
+                    <button style="background: none; border: none; cursor: pointer; padding: 4px; display: flex;" title="Close" @onclick="CloseAgentPicker">
+                        <FluentIcon Icon=Icons.Filled.Size16.Dismiss Color="@Color.Neutral" />
+                    </button>
+                </div>
+
+                @AgentPickerBody
+            </div>
+        }
+    </div>
+</div>
+}
+
+@code {
+    // Search box + agent cards: shown in the "Select Agents" dialog, and as the whole panel for a
+    // user who is granted agents but not AIPal.
+    private RenderFragment AgentPickerBody => @<div style="display: flex; flex-direction: column; flex: 1; min-height: 0;">
+        <input type="text"
+               placeholder="Search"
+               value="@agentSearch"
+               @oninput="@(e => agentSearch = e?.Value?.ToString() ?? string.Empty)"
+               style="width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: 1rem; border: 2px solid #3965e9; border-radius: 6px; margin-bottom: 12px; outline: none;" />
+
+        <div style="overflow-y: auto; flex: 1; min-height: 100px;">
+            @if (agentsLoading)
+            {
+                <div style="padding: 20px; display: flex; align-items: center; justify-content: center; gap: 10px; color: #888;">
+                    <FluentProgressRing></FluentProgressRing> Loading agents...
+                </div>
+            }
+            else if (!FilteredAgents.Any())
+            {
+                <div style="padding: 20px; text-align: center; color: #888; font-style: italic;">
+                    @(aipalAllowed == false && availableAgents.Count == 0
+                        ? "You do not have access to AI Pal or any agents. Please contact your administrator."
+                        : "No agents found.")
+                </div>
+            }
+            else
+            {
+                <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px;">
+                    @foreach (var agent in FilteredAgents)
+                    {
+                        <div style="position: relative; border: 1px solid #e0e0e0; border-radius: 10px; padding: 12px; padding-right: 40px; min-height: 110px; display: flex; flex-direction: column; justify-content: flex-end; background: #fafafa;">
+                            <button style="position: absolute; top: 8px; right: 8px; background: #ffffff; border: 1px solid #d0d0d0; border-radius: 6px; cursor: pointer; padding: 4px; display: flex;"
+                                    title="Chat with this agent"
+                                    @onclick="() => LaunchAgentChat(agent)">
+                                <FluentIcon Icon=Icons.Filled.Size16.Add Color="@Color.Accent" />
+                            </button>
+                            <div>
+                                <div style="font-weight: bold; font-size: 1.05rem; margin-bottom: 4px;">@agent.Display</div>
+                                @if (!string.IsNullOrWhiteSpace(agent.Desc))
+                                {
+                                    <div title="@agent.Desc"
+                                         style="font-size: 0.85rem; color: #555; margin-bottom: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; text-overflow: ellipsis;">@agent.Desc</div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(agent.Model))
+                                {
+                                    <div style="font-size: 0.75rem; color: #999;">model: @agent.Model</div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>;
+
+    // AIPal is granted like an agent (Agent/GetChatAccess). Without the grant the panel opens on
+    // the agent picker instead of the chat. Null while the check runs.
+    private bool? aipalAllowed;
+
+    private async Task<bool> CanUseAIPalAsync()
+    {
+        try
+        {
+            JObject access = await Session.GetJsonAsync<JObject>($"Agent/GetChatAccess/{Uri.EscapeDataString(Session.CompCode)}");
+            return access?["AIPAL"]?.ToObject<bool>() ?? true;
+        }
+        catch (Exception ex)
+        {
+            // An API that predates the check keeps AIPal open; the API refuses AIPal answers to
+            // users without the grant on its own.
+            Console.WriteLine("Error checking AIPal access: " + ex.Message);
+            return true;
+        }
+    }
+
+    [Inject]
+    private IConfiguration Configuration { get; set; } = default!;
+    private string fontSize = "1.25rem";
+    private int maxFileCount;
+    private int maxFileSize;
+    private string environment;
+    private string currentUser;
+    private List<SV_OPENAI_CHAT_HIST_DETL> currentChatMessages = new List<SV_OPENAI_CHAT_HIST_DETL>();
+    private List<SV_OPENAI_CHAT_HIST> userChatHistory = new List<SV_OPENAI_CHAT_HIST>();
+    private SV_OPENAI_CHAT_HIST currentChat = new SV_OPENAI_CHAT_HIST();
+    private List<SV_MF_OPENAI> userChatbotVerLs = new List<SV_MF_OPENAI>();
+    private SV_MF_OPENAI currentChatbotVer = new SV_MF_OPENAI();
+    private string userInput;
+    FluentInputFile? myFileUploader = default!;
+    int? progressPercent;
+    string? progressTitle;
+    private bool suggestionsVisible = true;
+    private List<string> suggestions = new List<string>();
+    private List<FluentInputFileEventArgs> Files = new List<FluentInputFileEventArgs>();
+    private bool infoMode = false;
+    private bool showQuery = true; // toggle: whether the AI's SQL/generated query is displayed in chat
+
+    // "Active Screen" toggle in the More > DISPLAY menu: whether the AI may read the record on the
+    // screen behind the chat. Stored on the shared config object as an int (0/1) — that is what the
+    // request payload carries — so the switch binds through this bool view of it.
+    private bool ActiveScreenToggle
+    {
+        get => answerGenerationConfiguration.ActiveScreenFlag == 1;
+        set => answerGenerationConfiguration.ActiveScreenFlag = value ? 1 : 0;
+    }
+    private int screenWidth;
+    private string[] AllowedExtensions = { ".xlsx",
+    ".c", ".cpp", ".docx", ".go", ".html", ".java", ".js", ".md", ".pdf", ".php", ".pptx", ".py", ".rb", ".tex", ".ts", ".txt", ".sql" }; //Azure Assistant Allowed File Types
+    // Removed as not supported by client SDK upload func: .cs, .doc, .json, .css, .sh
+
+    private string AllowedExtensionsString => string.Join(",", AllowedExtensions);
+    private bool waitingResponse = false;
+    private bool docGenWaitingResponse = false;
+    private int runNumber = 0;
+    private decimal lineNumber = 0;
+    private SV_OPENAI_CHAT_HIST? selectedChat;
+    private string downloadOptionsVisibleFor = null;
+    private IJSObjectReference? ChatJS;
+
+    private bool isAIAdminCheck = false;
+    private bool showAdminButton;
+
+    // More (⋮) toolbar menu
+    private bool moreMenuOpen = false;
+
+    private void ToggleMoreMenu()
+    {
+        moreMenuOpen = !moreMenuOpen;
+    }
+
+    private void CloseMoreMenu()
+    {
+        moreMenuOpen = false;
+    }
+
+    private async Task OpenPanelFromMenu(string panelName)
+    {
+        moreMenuOpen = false;
+        await OpenPanelRightAsync(panelName);
+    }
+
+    private void OpenFeedbackFromMenu()
+    {
+        moreMenuOpen = false;
+        OpenFeedbackForm();
+    }
+
+    private void ToggleAdminViewButton()
+    {
+        showAdminButton = !showAdminButton;
+    }
+
+    // Plus menu & agent picker
+    private bool plusMenuOpen = false;
+    private bool agentPickerOpen = false;
+    private bool agentsLoading = false;
+    private string agentSearch = string.Empty;
+    private List<AgentOption> availableAgents = new List<AgentOption>();
+
+    private class AgentOption
+    {
+        public string Comp { get; set; }
+        public string Doc { get; set; }
+        public string Dept { get; set; }
+        public string Run { get; set; }
+        public string Name { get; set; }
+        public string Desc { get; set; }
+        public string Model { get; set; }
+
+        public string Key => $"{Comp}|{Doc}|{Dept}|{Run}";
+        public string Display => string.IsNullOrWhiteSpace(Name) ? $"Agent {Run}" : Name;
+    }
+
+    private IEnumerable<AgentOption> FilteredAgents =>
+        string.IsNullOrWhiteSpace(agentSearch)
+            ? availableAgents
+            : availableAgents.Where(a =>
+                (a.Display ?? string.Empty).Contains(agentSearch, StringComparison.OrdinalIgnoreCase)
+                || (a.Desc ?? string.Empty).Contains(agentSearch, StringComparison.OrdinalIgnoreCase)
+                || (a.Model ?? string.Empty).Contains(agentSearch, StringComparison.OrdinalIgnoreCase));
+
+    private void TogglePlusMenu()
+    {
+        plusMenuOpen = !plusMenuOpen;
+    }
+
+    private void ClosePlusMenu()
+    {
+        plusMenuOpen = false;
+    }
+
+    private async Task OpenAgentPickerAsync()
+    {
+        plusMenuOpen = false;
+        agentSearch = string.Empty;
+        agentPickerOpen = true;
+        // Reload on every open so agents created since the last open show up
+        await LoadAgentsAsync();
+    }
+
+    private void CloseAgentPicker()
+    {
+        agentPickerOpen = false;
+    }
+
+    private async Task LoadAgentsAsync()
+    {
+        agentsLoading = true;
+        StateHasChanged();
+        try
+        {
+            JArray arr = await Session.GetJsonAsync<JArray>($"Agent/GetAllAgents/{Uri.EscapeDataString(Session.CompCode)}");
+            availableAgents = new List<AgentOption>();
+            if (arr != null)
+            {
+                foreach (var a in arr)
+                {
+                    availableAgents.Add(new AgentOption
+                        {
+                            Comp = a["COMP_CODE"]?.ToString(),
+                            Doc = a["DOC_TYPE"]?.ToString(),
+                            Dept = a["DEPT_CODE"]?.ToString(),
+                            Run = a["RUN_NO"]?.ToString(),
+                            Name = a["AGT_NAME"]?.ToString(),
+                            Desc = a["AGT_DESC"]?.ToString(),
+                            Model = a["MODEL_ID"]?.ToString()
+                        });
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("Error loading agent list: " + ex.Message);
+            availableAgents = new List<AgentOption>();
+        }
+        agentsLoading = false;
+        StateHasChanged();
+    }
+
+    private void LaunchAgentChat(AgentOption agent)
+    {
+        agentPickerOpen = false;
+        // Swap the chat overlay to the agent chat (ChatAgent.razor), pre-selected to this agent
+        AiChatUiService.Open(AiChatUiType.AiPalAgent, $"AgentId:{agent.Key}");
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+
+        ChatJS = await JS.InvokeAsync<IJSObjectReference>("import",
+                "./_content/MecWise.Blazor.ChatApp/js/chat.js");
+
+        aipalAllowed = await CanUseAIPalAsync();
+        // Show the chat (or the picker) now; the chat fills in as the rest below loads, as before.
+        StateHasChanged();
+        if (aipalAllowed == false)
+        {
+            // Agents only: nothing of the chat itself is loaded.
+            await LoadAgentsAsync();
+            return;
+        }
+
+        // Retrieve the configuration value in OnInitialized
+        string? maxFileCountValue = "8";
+        string? maxFileSizeValue = "10";
+        string? anonymousConfig = "true";
+        string? environmentConfig = "development";
+        if (!string.IsNullOrEmpty(environmentConfig))
+        {
+            environment = environmentConfig;
+        }
+        if (int.TryParse(maxFileCountValue, out int maxFileCountResult))
+        {
+            maxFileCount = maxFileCountResult;
+        }
+        else
+        {
+            maxFileCount = 2;
+        }
+        if (int.TryParse(maxFileSizeValue, out int maxFileSizeResult))
+        {
+            maxFileSize = maxFileSizeResult;
+        }
+        else
+        {
+            maxFileSize = 2;
+        }
+
+        // Run independent calls in parallel to reduce initial load time
+        await Task.WhenAll(isAIAdmin(), GetAllChatbotVer());
+
+        userChatbotVerLs = userChatbotVerLs.OrderByDescending(item => long.TryParse(item.RUN_NO, out var runNo) ? runNo : long.MaxValue).ToList();
+
+        if (userChatbotVerLs.Count == 0)
+        {
+            await showErrorMsgBox(
+            "No Chatbot Versions Available",
+            "Please contact your administrator to set up chatbot configurations.",
+            $"Session Comp Code: {Session.CompCode}",
+            "Refresh");
+
+            return; // Halt further execution
+        }
+        else
+        {
+            currentChatbotVer = userChatbotVerLs[0];
+        }
+
+        userChatHistory = (await GetAllChatHist())
+           .OrderByDescending(item => long.TryParse(item.RUN_NO, out var runNo) ? runNo : long.MaxValue).ToList();
+
+        if (userChatHistory.Count == 0) //if there are no chats yet (associated to chat_bot_ver & user_id)
+        {
+            userChatHistory.Add((await CreateNewChat()));
+            userChatHistory = userChatHistory.OrderByDescending(item => long.TryParse(item.RUN_NO, out var runNo) ? runNo : long.MaxValue).ToList();
+            currentChat = userChatHistory[0];
+        }
+
+        currentChat = userChatHistory[0];
+        if (!currentChat.IsNull())  //load current chat messages
+        {
+            currentChat.DETAILS = (await GetChatHistDetl(currentChat.RUN_NO));
+            currentChatMessages = currentChat.DETAILS;
+            lineNumber = GetMaxLineNo(currentChatMessages);
+        }
+
+        if (!boolNewChat()) // check if current chat is already a new chat
+        {
+            userChatHistory.Add(await CreateNewChat());
+            userChatHistory = userChatHistory.OrderByDescending(item => long.TryParse(item.RUN_NO, out var runNo) ? runNo : long.MaxValue).ToList();
+            currentChat = userChatHistory[0];
+
+            currentChat.DETAILS = (await GetChatHistDetl(currentChat.RUN_NO));
+            currentChatMessages = currentChat.DETAILS;
+            lineNumber = GetMaxLineNo(currentChatMessages);
+        }
+
+        //scroll to bottom
+        await ChatJS.InvokeVoidAsync("scrollToBottom", "chatbox-card");
+
+        // Load suggestions in background — don't block page render
+        _ = LoadSuggestionsInBackgroundAsync();
+    }
+
+    #region API Call
+    private async Task<List<SV_MF_OPENAI>> GetAllChatbotVer()
+    {
+        // Return existing chatbot ver list if already loaded
+        if (userChatbotVerLs.Count > 0)
+        {
+            return userChatbotVerLs;
+        }
+
+        // Call the API to fetch chatbot ver list
+        var response = await Session.GetJsonAsync<JArray>($"ChatApp/GetAllOpenAI/{Session.CompCode}/AIM");
+
+        // to test for error handling for no chatbot ver available in DB
+        // var response = await Session.GetJsonAsync<JArray>($"ChatApp/GetAllOpenAI/SVT");
+
+        // Deserialize the response into the desired object
+        var chatBotVerLs = response.ToObject<List<SV_MF_OPENAI>>();
+
+        // Cache the chatbot ver list for future calls
+        userChatbotVerLs = chatBotVerLs;
+
+
+
+        return userChatbotVerLs;
+    }
+
+    private async Task<List<SV_MF_OPENAI_DETL_DOC>> GetDataSources()
+    {
+        string apiUrl = $"ChatApp/OpenAI/{currentChatbotVer.COMP_CODE}/{currentChatbotVer.DOC_TYPE}/{currentChatbotVer.DEPT_CODE}/true?runNo={currentChatbotVer.RUN_NO}";
+
+        var response = await Session.GetJsonAsync<JObject>(apiUrl);
+
+        var dataSources = response["DETAILS"].ToObject<List<SV_MF_OPENAI_DETL_DOC>>();
+
+        dataSources.RemoveAll(dataSource => dataSource.MDL_CLAS == "AI_Filter");
+
+        return dataSources ?? new List<SV_MF_OPENAI_DETL_DOC>();
+    }
+
+
+    private async Task<List<SV_OPENAI_CHAT_HIST>> GetAllChatHist()
+    {
+        // Return existing chat history if already loaded
+        // ChatHistory REF_RUN_NO check to allow change of chatbot version to load its chat history
+        if (userChatHistory.Count > 0 && userChatHistory.FirstOrDefault().REF_RUN_NO == currentChatbotVer.RUN_NO)
+        {
+            return userChatHistory;
+        }
+
+        // Construct the chatbot version and user ID values
+        string chatBotVer = $"{currentChatbotVer.DOC_TYPE} {currentChatbotVer.DEPT_CODE} {currentChatbotVer.RUN_NO}";
+        string userID = Session.UserID;
+
+        // URL-encode the values to ensure they are safe for the URL
+        string encodedChatBotVer = Uri.EscapeDataString(chatBotVer);
+        string encodedUserID = Uri.EscapeDataString(userID);
+
+        // Construct the API endpoint dynamically
+        string apiUrl = $"ChatApp/GetAllChatHistory/{encodedChatBotVer}/{encodedUserID}/false/false";
+
+        // Call the API to fetch chat history
+        var response = await Session.GetJsonAsync<JArray>(apiUrl);
+
+        // Deserialize the response into the desired object
+        var chatHistory = response.ToObject<List<SV_OPENAI_CHAT_HIST>>();
+
+        // Cache the chat history for future calls
+        userChatHistory = chatHistory;
+
+        return userChatHistory;
+    }
+
+    private async Task<List<SV_OPENAI_CHAT_HIST_DETL>> GetChatHistDetl(string runNo)
+    {
+        // Return existing chat history detail if already loaded
+        if (currentChat.DETAILS != null)
+        {
+            return currentChat.DETAILS;
+        }
+
+        // URL-encode the runNo to ensure it's safe for the URL
+        string encodedRunNo = Uri.EscapeDataString(runNo);
+
+        // Construct the API endpoint dynamically
+        string apiUrl = $"ChatApp/GetChatHistDetl/{encodedRunNo}";
+
+        // Call the API to fetch chat history detail
+        var response = await Session.GetJsonAsync<JArray>(apiUrl);
+
+        // Deserialize the response into the desired object
+        var chatHistoryDetl = response.ToObject<List<SV_OPENAI_CHAT_HIST_DETL>>();
+
+        // Cache the chat history detail for future calls
+        currentChat.DETAILS = chatHistoryDetl;
+
+        return currentChat.DETAILS;
+    }
+
+
+    private async Task<string> GenerateRunNo(string compCode, string docType, string deptCode)
+    {
+        // URL-encode to ensure it's safe for the URL
+        string encodedeCompCode = Uri.EscapeDataString(compCode);
+        string encodedeDocType = Uri.EscapeDataString(docType);
+        string encodedeDeptCode = Uri.EscapeDataString(deptCode);
+
+        // Construct the API endpoint dynamically
+        string apiUrl = $"ChatApp/GenRunNo/{encodedeCompCode}/{encodedeDocType}/{encodedeDeptCode}";
+
+        // Call the API to fetch chat history detail
+        var response = await Session.GetJsonAsync<String>(apiUrl);
+
+        string new_run_no = response;
+
+        return new_run_no;
+    }
+
+    private async Task AddNewChat(SV_OPENAI_CHAT_HIST newChat)
+    {
+        // Call the API to add the new chat history
+        var response = await Session.PostJsonAsync<string>("ChatApp/AddChatHistory", newChat);
+    }
+
+
+    private async Task AddNewChatMessage(SV_OPENAI_CHAT_HIST_DETL newChatMessage)
+    {
+        // Call the API to add the new chat message
+        var response = await Session.PostJsonAsync<string>("ChatApp/AddChatHistoryDetail", newChatMessage);
+    }
+
+    private async Task<List<string>> GetChatSuggestionsAsync()
+    {
+        JObject askRequestBody = new JObject();
+        askRequestBody["COMP_CODE"] = Session.CompCode;
+        askRequestBody["DOC_TYPE"] = currentChatbotVer.DOC_TYPE;
+        askRequestBody["DEPT_CODE"] = currentChatbotVer.DEPT_CODE;
+        askRequestBody["RUN_NO"] = currentChatbotVer.RUN_NO;
+
+        askRequestBody["DETAILS"] = JArray.FromObject(currentChat.DETAILS);
+        // Console.WriteLine(askRequestBody);
+
+        JObject response = await Session.PostJsonAsync<JObject>("ChatApp/GetChatSuggestion", askRequestBody);
+
+        // suggestions = response["Response"].ToObject<List<string>>();
+
+        // DEFAULT SUGGESTIONS: e.g. how do i use lowcode?
+        // if (suggestions.Count() < 3)
+        // {
+        //     //provide default suggestions
+        //     suggestions = new List<string>
+        //         {
+        //             "Suggestion 1",
+        //             "Suggestion 2",
+        //             "Suggestion 3"
+        //         };
+        // }
+
+        // Ensure response is not null
+        if (response == null || !response.HasValues || !response.ContainsKey("Response"))
+        {
+            Console.WriteLine("Chat suggestion response is null or missing 'Response' key.");
+            return new List<string>();
+        }
+
+        // Extract suggestions safely
+        List<string> suggestions = response["Response"]?.ToObject<List<string>>() ?? new List<string>();
+
+
+        return suggestions;
+    }
+
+    private async Task UpdateChatTopicAndDescription()
+    {
+        JObject askRequestBody = new JObject();
+        askRequestBody["COMP_CODE"] = Session.CompCode;
+        askRequestBody["DOC_TYPE"] = currentChat.DOC_TYPE;
+        askRequestBody["DEPT_CODE"] = currentChat.DEPT_CODE;
+        askRequestBody["RUN_NO"] = currentChat.RUN_NO;
+        askRequestBody["DETAILS"] = JArray.FromObject(currentChatMessages.TakeLast(5).ToList());
+        askRequestBody["CHAT_BOT_VER"] = currentChat.CHAT_BOT_VER;
+
+        askRequestBody["REF_DOC_TYPE"] = currentChatbotVer.DOC_TYPE;
+        askRequestBody["REF_DEPT_CODE"] = currentChatbotVer.DEPT_CODE;
+        askRequestBody["REF_RUN_NO"] = currentChatbotVer.RUN_NO;
+        askRequestBody["USER_ID"] = Session.UserID;
+
+        var response = await Session.PostJsonAsync<JObject>("ChatApp/GetChatTopicDesc", askRequestBody);
+
+        if (response != null)
+        {
+            currentChat.CHAT_TOPIC = response["Topic"]?.ToString();
+            currentChat.CHAT_DESC = response["Description"]?.ToString();
+        }
+    }
+
+
+    private async Task GenerateSQLDocumentation(FluentInputFileEventArgs sqlFile)
+    {
+        string filePath = sqlFile.LocalFile?.FullName;
+        string fileBase64 = await ConvertFileToBase64Async(filePath);
+        byte[] fileBytes = Convert.FromBase64String(fileBase64);
+        string sqlContent = System.Text.Encoding.UTF8.GetString(fileBytes);
+        // Console.WriteLine(sqlContent);
+        docGenWaitingResponse = true;
+        StateHasChanged();
+
+        JObject docGenRequestBody = new JObject();
+        docGenRequestBody["compCode"] = Session.CompCode;
+        docGenRequestBody["chatBotVer"] = currentChat.CHAT_BOT_VER;
+        docGenRequestBody["query"] = sqlContent;
+
+        JObject docGenResponse = await Session.PostJsonAsync<JObject>("SQLDocGen/Generate", docGenRequestBody);
+        decimal newLineNum = GetMaxLineNo(currentChatMessages) + 10;
+        SV_OPENAI_CHAT_HIST_DETL responseMessage = new SV_OPENAI_CHAT_HIST_DETL
+            {
+                COMP_CODE = Session.CompCode,
+                DOC_TYPE = "AIH",
+                DEPT_CODE = currentChat.DEPT_CODE,
+                RUN_NO = currentChat.RUN_NO,
+                LINE_NO = newLineNum,
+                CREA_DATE = DateTime.Now,
+                CREA_BY = "Assistant",
+                TIME_LOG = DateTime.Now,
+                USER_LOG = Session.UserID,
+                MESG_ROLE = "Assistant[SQL_DOC_GEN]",
+                MESG_CONT = $"{docGenResponse["response"]}",
+                AI_TEMP = answerGenerationConfiguration.Temperature,
+                RESP_LENGTH = answerGenerationConfiguration.ResponseLength,
+                NO_OF_DOCS = answerGenerationConfiguration.NumberOfDocumentsForRetrieval,
+                USER_PERSONA = answerGenerationConfiguration.UserPersona,
+                SYSTEM_PERSONA = answerGenerationConfiguration.SystemPersona,
+                Documents = new List<FileSearchInfo>(),
+                ListOfDataSource = null,
+                StrictlyDataSourceFlag = answerGenerationConfiguration.StrictlyDataSourceFlag,
+                ActiveScreenFlag = answerGenerationConfiguration.ActiveScreenFlag,
+                ActiveScreenUserID = Session.UserID,
+                ActiveScreenSessionID = Session.SessionID,
+                ActiveScreenScrnID = Session.ActiveScrnId
+            };
+        currentChatMessages.Add(responseMessage);
+        await AddNewChatMessage(responseMessage);
+        docGenWaitingResponse = false;
+        Files.Remove(sqlFile);
+        StateHasChanged(); // This forces a re-render of the component
+        await Task.Delay(300);
+        await ChatJS.InvokeVoidAsync("scrollToBottom", "chatbox-card");
+    }
+
+
+    private async Task<bool> isAIAdmin()
+    {
+        var response = await Session.GetJsonAsync<bool>($"ChatApp/IsAIAdmin/{Session.UserID}");
+        isAIAdminCheck = response;
+        showAdminButton = isAIAdminCheck;
+        return isAIAdminCheck;
+    }
+    #endregion
+
+
+    #region Function Call
+    private async Task<SV_OPENAI_CHAT_HIST> CreateNewChat()
+    {
+        // Console.WriteLine($"BEFORE Line Number @ LoadSystemMessages - {lineNumber}");
+        lineNumber = 10;
+
+        //Replace with get run no function
+        string newRunNoStr = await GenerateRunNo(Session.CompCode, "AIH", currentChatbotVer.DEPT_CODE);
+
+        //Create new OPENAI_CHAT_HIST object
+        SV_OPENAI_CHAT_HIST newChat = new SV_OPENAI_CHAT_HIST
+            {
+                COMP_CODE = Session.CompCode,
+                DOC_TYPE = "AIH",
+                DEPT_CODE = currentChatbotVer.DEPT_CODE,
+                RUN_NO = newRunNoStr,
+                USER_ID = Session.UserID,
+                CHAT_BOT_VER = $"{currentChatbotVer.DOC_TYPE} {currentChatbotVer.DEPT_CODE} {currentChatbotVer.RUN_NO}",
+                CHAT_TOPIC = "New Topic",
+                CHAT_DESC = "This is a new chat",
+                DETAILS = new List<SV_OPENAI_CHAT_HIST_DETL>()
+
+                // TODO many fields to fill in, maybe do a function call?
+                    ,
+                CREA_BY = Session.UserID,
+                REF_DEPT_CODE = currentChatbotVer.DEPT_CODE,
+                REF_DOC_TYPE = currentChatbotVer.DOC_TYPE,
+                REF_RUN_NO = currentChatbotVer.RUN_NO,
+                USER_LOG = Session.UserID,
+                CREA_DATE = DateTime.Now,
+                TIME_LOG = DateTime.Now
+            };
+
+
+        //Start New OPENAI_CHAT_HIST_DETL object message
+        SV_OPENAI_CHAT_HIST_DETL newChatMessage = new SV_OPENAI_CHAT_HIST_DETL
+            {
+                COMP_CODE = Session.CompCode,
+                DOC_TYPE = "AIH",
+                DEPT_CODE = currentChatbotVer.DEPT_CODE,
+                RUN_NO = newRunNoStr,
+                LINE_NO = lineNumber,
+                CREA_DATE = DateTime.Now,
+                CREA_BY = "Assistant",
+                TIME_LOG = DateTime.Now,
+                USER_LOG = Session.UserID,
+                MESG_ROLE = "Assistant",
+                MESG_CONT = await (GetPromoMsg()),
+                AI_TEMP = 0m,
+                RESP_LENGTH = 0,
+                NO_OF_DOCS = 0,
+                USER_PERSONA = null,
+                SYSTEM_PERSONA = null,
+                Documents = new List<FileSearchInfo>(),
+                ListOfDataSource = null,
+                StrictlyDataSourceFlag = answerGenerationConfiguration.StrictlyDataSourceFlag,
+                ActiveScreenFlag = answerGenerationConfiguration.ActiveScreenFlag,
+                ActiveScreenUserID = Session.UserID,
+                ActiveScreenSessionID = Session.SessionID,
+                ActiveScreenScrnID = Session.ActiveScrnId
+            };
+
+        newChat.DETAILS.Add(newChatMessage);
+        // Call the API to store the new chat object
+        await AddNewChat(newChat);
+        await AddNewChatMessage(newChatMessage);
+
+        // Console.WriteLine($"AFTER Line Number @ LoadSystemMessages - {lineNumber}");
+
+        return newChat;
+    }
+
+    private async Task NewChat()
+    {
+        userChatHistory.Add((await CreateNewChat()));
+        userChatHistory = userChatHistory.OrderByDescending(item => long.TryParse(item.RUN_NO, out var runNo) ? runNo : long.MaxValue).ToList();
+        currentChat = userChatHistory[0];
+        // Console.WriteLine($"Chat Count: {userChatHistory.Count}");
+        // Console.WriteLine($"{currentChat.COMP_CODE}-{currentChat.DOC_TYPE}-{currentChat.DEPT_CODE}-{currentChat.RUN_NO}");
+        // Console.WriteLine($"{currentChat.DETAILS[0].MESG_CONT}");
+        currentChatMessages = currentChat.DETAILS;
+
+        Files.Clear();
+        StateHasChanged();
+    }
+
+    private async Task DeleteChat(SV_OPENAI_CHAT_HIST chatToBeDeleted)
+    {
+        bool isDeletingCurrentChat = currentChat.RUN_NO == chatToBeDeleted.RUN_NO;
+
+        userChatHistory.Remove(chatToBeDeleted);
+        //TODO delete confirmation
+        await Session.PostJsonAsync<String>("ChatApp/DeleteChatHistory", chatToBeDeleted);
+
+        if (isDeletingCurrentChat)
+        {
+            await NewChat();
+        }
+
+        userChatHistory = userChatHistory.OrderByDescending(item => long.TryParse(item.RUN_NO, out var runNo) ? runNo : long.MaxValue).ToList();
+    }
+
+    private bool ignoreNextInputChange;
+
+    private void OnUserInputChanged(ChangeEventArgs e)
+    {
+        if (ignoreNextInputChange)
+        {
+            // Keep ignoring and ensure it stays empty
+            userInput = string.Empty;
+            // Don't reset the flag here - let it be reset after SendMessage completes
+            return;
+        }
+
+        userInput = e?.Value?.ToString() ?? string.Empty;
+    }
+
+    private async Task OnUserInputKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey)
+        {
+            if (string.IsNullOrWhiteSpace(userInput))
+            {
+                return;
+            }
+            
+            // Capture message before clearing
+            var messageToSend = userInput;
+            
+            // Set flag to ignore next input change
+            ignoreNextInputChange = true;
+            
+            // Clear input in C# state immediately
+            userInput = string.Empty;
+            StateHasChanged();
+            
+            // Clear via JavaScript multiple times to ensure it works in WebAssembly
+            if (ChatJS != null)
+            {
+                await ChatJS.InvokeVoidAsync("clearTextarea", "chatUserInput");
+                await Task.Delay(10);
+                await ChatJS.InvokeVoidAsync("clearTextarea", "chatUserInput");
+                await Task.Delay(10);
+                await ChatJS.InvokeVoidAsync("clearTextarea", "chatUserInput");
+            }
+            
+            // Clear C# state again after JavaScript clears
+            userInput = string.Empty;
+            StateHasChanged();
+            
+            // Send the message
+            await SendMessage(messageToSend);
+            
+            // Keep flag set for a bit longer to prevent any late input events
+            await Task.Delay(100);
+            
+            // Reset the flag after message is sent and delay
+            ignoreNextInputChange = false;
+        }
+    }
+
+    private async Task SendMessage(string inputText = null)
+    {
+        bool unsupportedFileSubmitted = false;
+        // Use provided input or fall back to userInput
+        string inputToProcess = inputText ?? userInput;
+        if (!string.IsNullOrEmpty(inputToProcess))
+        {
+            // string tempUserInput = userInput;
+            string tempUserInput = inputToProcess.Replace("\n", "<br>"); //register newline
+            if (inputText == null)
+            {
+                userInput = string.Empty;
+            }
+            decimal newLineNum = GetMaxLineNo(currentChatMessages) + 10;
+            SV_OPENAI_CHAT_HIST_DETL newMessage = new SV_OPENAI_CHAT_HIST_DETL
+                {
+                    COMP_CODE = Session.CompCode,
+                    DOC_TYPE = "AIH",
+                    DEPT_CODE = currentChat.DEPT_CODE,
+                    RUN_NO = currentChat.RUN_NO,
+                    LINE_NO = newLineNum,
+                    CREA_DATE = DateTime.Now,
+                    CREA_BY = Session.UserID,
+                    TIME_LOG = DateTime.Now,
+                    USER_LOG = Session.UserID,
+                    MESG_ROLE = "User",
+                    MESG_CONT = tempUserInput,
+                    AI_TEMP = answerGenerationConfiguration.Temperature,
+                    RESP_LENGTH = answerGenerationConfiguration.ResponseLength,
+                    NO_OF_DOCS = answerGenerationConfiguration.NumberOfDocumentsForRetrieval,
+                    USER_PERSONA = answerGenerationConfiguration.UserPersona,
+                    SYSTEM_PERSONA = answerGenerationConfiguration.SystemPersona,
+                    Documents = new List<FileSearchInfo>(),
+                    ListOfDataSource = answerGenerationConfiguration.SelectedOptions
+                            .Select(kvp => new SV_MF_OPENAI_DETL_DOC
+                            {
+                                INDX_NAME = kvp.Key,
+                                MDL_CLAS = answerGenerationConfiguration.DataSourceList
+                                            .FirstOrDefault(ds => ds.INDX_NAME == kvp.Key)?.MDL_CLAS ?? string.Empty,
+                                DATA_SRC = kvp.Value.ToArray() // Convert List<string> to string[]
+                            })
+                            .ToList(),
+                    StrictlyDataSourceFlag = answerGenerationConfiguration.StrictlyDataSourceFlag,
+                    ActiveScreenFlag = answerGenerationConfiguration.ActiveScreenFlag,
+                    ActiveScreenUserID = Session.UserID,
+                    ActiveScreenSessionID = Session.SessionID,
+                    ActiveScreenScrnID = Session.ActiveScrnId
+                };
+            bool isClaudeModel = (currentChatbotVer.DEPL_NAME ?? string.Empty).IndexOf("claude", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool isResponsesApiModel = (currentChatbotVer.DEPL_NAME ?? string.Empty).IndexOf("codex", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool isInlineFileModel = isClaudeModel || isResponsesApiModel; // models that handle files inline, not via FileSearch/Ask
+            if (Files.Count > 0)
+            {
+                foreach (var file in Files)
+                {
+                    // .sql files are only unsupported by Azure OpenAI Assistant; Claude and Responses API models handle them as text
+                    if (file.Name.EndsWith(".sql", StringComparison.OrdinalIgnoreCase) && !isInlineFileModel)
+                    {
+                        unsupportedFileSubmitted = true;
+                        continue;
+                    }
+                    string filePath = file.LocalFile?.FullName;
+                    string fileBase64 = await ConvertFileToBase64Async(filePath);
+                    FileSearchInfo newDocumentInfo = new FileSearchInfo
+                        {
+                            FileName = file.Name,
+                            Base64Data = fileBase64,
+                            FileType = file.ContentType
+                        };
+                    newMessage.Documents.Add(newDocumentInfo);
+                }
+            }
+            foreach (var file in Files)
+            {
+                file.LocalFile?.Delete();
+            }
+
+            Files.Clear();
+            currentChatMessages.Add(newMessage);
+            await AddNewChatMessage(newMessage);
+
+            waitingResponse = true;
+            newLineNum = GetMaxLineNo(currentChatMessages) + 10;
+            if (unsupportedFileSubmitted)
+            {
+                SV_OPENAI_CHAT_HIST_DETL noticeMessage = new SV_OPENAI_CHAT_HIST_DETL
+                    {
+                        COMP_CODE = Session.CompCode,
+                        DOC_TYPE = "AIH",
+                        DEPT_CODE = "MWD",
+                        RUN_NO = currentChat.RUN_NO,
+                        LINE_NO = newLineNum,
+                        CREA_DATE = DateTime.Now,
+                        CREA_BY = Session.UserID,
+                        TIME_LOG = DateTime.Now,
+                        USER_LOG = Session.UserID,
+                        MESG_ROLE = "Assistant",
+                        MESG_CONT = "Files with the .sql extension are not supported by Azure Assistant and will be skipped.",
+                        AI_TEMP = answerGenerationConfiguration.Temperature,
+                        RESP_LENGTH = answerGenerationConfiguration.ResponseLength,
+                        NO_OF_DOCS = answerGenerationConfiguration.NumberOfDocumentsForRetrieval,
+                        USER_PERSONA = answerGenerationConfiguration.UserPersona,
+                        SYSTEM_PERSONA = answerGenerationConfiguration.SystemPersona,
+                        Documents = new List<FileSearchInfo>(),
+                        ListOfDataSource = null,
+                        StrictlyDataSourceFlag = answerGenerationConfiguration.StrictlyDataSourceFlag,
+                        ActiveScreenFlag = answerGenerationConfiguration.ActiveScreenFlag,
+                        ActiveScreenUserID = Session.UserID,
+                        ActiveScreenSessionID = Session.SessionID,
+                        ActiveScreenScrnID = Session.ActiveScrnId
+                    };
+                currentChatMessages.Add(noticeMessage);
+                await AddNewChatMessage(noticeMessage);
+            }
+            StateHasChanged();
+            await Task.Delay(300);
+            await ChatJS.InvokeVoidAsync("scrollToBottom", "chatbox-card");
+
+            //Excel .xlsx files
+            if (newMessage.Documents.Any() && !newMessage.Documents.IsNull() && newMessage.Documents.FirstOrDefault().FileType == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            {
+                var excelDocument = newMessage.Documents.First();
+
+                JObject askRequestBody = new JObject();
+                askRequestBody["COMP_CODE"] = Session.CompCode;
+                askRequestBody["DOC_TYPE"] = currentChatbotVer.DOC_TYPE;
+                askRequestBody["DEPT_CODE"] = currentChatbotVer.DEPT_CODE;
+                askRequestBody["RUN_NO"] = currentChatbotVer.RUN_NO;
+                askRequestBody["UserPrompt"] = newMessage.MESG_CONT;
+                askRequestBody["excelBase64"] = excelDocument.Base64Data;
+                askRequestBody["USER_ID"] = Session.UserID;
+
+                // additional instructions
+                askRequestBody["SystemPersona"] = answerGenerationConfiguration.SystemPersona;
+                askRequestBody["AITemp"] = answerGenerationConfiguration.Temperature;
+                askRequestBody["RespLen"] = answerGenerationConfiguration.ResponseLength switch
+                {
+                    1024 => "Succinct",
+                    2048 => "Standard",
+                    3072 => "Thorough",
+                    _ => "Standard" // Optional fallback
+                };
+                askRequestBody["UserPersona"] = answerGenerationConfiguration.UserPersona;
+                askRequestBody["StrictlyDataSourceFlag"] = answerGenerationConfiguration.StrictlyDataSourceFlag;
+                askRequestBody["ActiveScreenFlag"] = answerGenerationConfiguration.ActiveScreenFlag;
+                askRequestBody["ActiveScreenUserID"] = Session.UserID;
+                askRequestBody["ActiveScreenSessionID"] = Session.SessionID;
+                askRequestBody["ActiveScreenScrnID"] = Session.ActiveScrnId;
+
+                // Which RECORD is open, lifted straight off the EpfScreen URL. Without these the
+                // server can only guess it by scraping the newest session-log row for the screen —
+                // which goes stale on cache-served navigation and fails silently. Sent per message,
+                // so moving to another record mid-conversation is picked up. When no record screen
+                // is open these stay absent and the server keeps its previous behaviour.
+                if (ActiveScreenContext.TryGet(Session, out string scrnCtxId, out string scrnCtxKeys, out string scrnCtxParam))
+                {
+                    askRequestBody["ActiveScreenScrnID"] = scrnCtxId;
+                    askRequestBody["ActiveScreenKeys"] = scrnCtxKeys;
+                    askRequestBody["ActiveScreenParam"] = scrnCtxParam;
+                }
+                Console.WriteLine(askRequestBody);
+
+                JObject excelResponse = await Session.PostJsonAsync<JObject>("ChatApp/GetExcelChatResponse", askRequestBody);
+                newLineNum += 10;
+                SV_OPENAI_CHAT_HIST_DETL responseMessage = new SV_OPENAI_CHAT_HIST_DETL
+                    {
+                        COMP_CODE = Session.CompCode,
+                        DOC_TYPE = "AIH",
+                        DEPT_CODE = currentChat.DEPT_CODE,
+                        RUN_NO = currentChat.RUN_NO,
+                        LINE_NO = newLineNum,
+                        CREA_DATE = DateTime.Now,
+                        CREA_BY = "Assistant",
+                        TIME_LOG = DateTime.Now,
+                        USER_LOG = Session.UserID,
+                        MESG_ROLE = "Assistant[EXCEL]",
+                        MESG_CONT = $"{excelResponse["Response"]}",
+                        AI_TEMP = answerGenerationConfiguration.Temperature,
+                        RESP_LENGTH = answerGenerationConfiguration.ResponseLength,
+                        NO_OF_DOCS = answerGenerationConfiguration.NumberOfDocumentsForRetrieval,
+                        USER_PERSONA = answerGenerationConfiguration.UserPersona,
+                        SYSTEM_PERSONA = answerGenerationConfiguration.SystemPersona,
+                        Documents = new List<FileSearchInfo>(),
+                        ListOfDataSource = null,
+                        StrictlyDataSourceFlag = answerGenerationConfiguration.StrictlyDataSourceFlag,
+                        ActiveScreenFlag = answerGenerationConfiguration.ActiveScreenFlag,
+                        ActiveScreenUserID = Session.UserID,
+                        ActiveScreenSessionID = Session.SessionID,
+                        ActiveScreenScrnID = Session.ActiveScrnId
+                    };
+                currentChatMessages.Add(responseMessage);
+                await AddNewChatMessage(responseMessage);
+            }
+
+            //get AIResponse/FileSearch
+            else if (newMessage.Documents.Any() && !newMessage.Documents.IsNull() && !(newMessage.Documents.FirstOrDefault().FileType == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                && !isInlineFileModel)
+            {
+                JObject askRequestBody = new JObject();
+                askRequestBody["compCode"] = Session.CompCode;
+                askRequestBody["chatBotVer"] = currentChat.CHAT_BOT_VER;
+                askRequestBody["question"] = newMessage.MESG_CONT;
+
+                JArray files = new JArray();  // Use JArray for files
+
+                for (int i = 0; i < newMessage.Documents.Count; i++)
+                {
+                    files.Add(new JObject
+                        {
+                            ["fileName"] = newMessage.Documents[i].FileName,
+                            ["base64Data"] = newMessage.Documents[i].Base64Data
+                        });
+                }
+
+                askRequestBody["files"] = files;
+                // Console.WriteLine(askRequestBody);
+                JObject askResponse = await Session.PostJsonAsync<JObject>("FileSearch/Ask", askRequestBody);
+                newLineNum += 10;
+                SV_OPENAI_CHAT_HIST_DETL responseMessage = new SV_OPENAI_CHAT_HIST_DETL
+                    {
+                        COMP_CODE = Session.CompCode,
+                        DOC_TYPE = "AIH",
+                        DEPT_CODE = currentChat.DEPT_CODE,
+                        RUN_NO = currentChat.RUN_NO,
+                        LINE_NO = newLineNum,
+                        CREA_DATE = DateTime.Now,
+                        CREA_BY = "Assistant",
+                        TIME_LOG = DateTime.Now,
+                        USER_LOG = Session.UserID,
+                        MESG_ROLE = "Assistant",
+                        MESG_CONT = $"{askResponse["response"]}",
+                        AI_TEMP = answerGenerationConfiguration.Temperature,
+                        RESP_LENGTH = answerGenerationConfiguration.ResponseLength,
+                        NO_OF_DOCS = answerGenerationConfiguration.NumberOfDocumentsForRetrieval,
+                        USER_PERSONA = answerGenerationConfiguration.UserPersona,
+                        SYSTEM_PERSONA = answerGenerationConfiguration.SystemPersona,
+                        Documents = new List<FileSearchInfo>(),
+                        ListOfDataSource = null,
+                        StrictlyDataSourceFlag = answerGenerationConfiguration.StrictlyDataSourceFlag,
+                        ActiveScreenFlag = answerGenerationConfiguration.ActiveScreenFlag,
+                        ActiveScreenUserID = Session.UserID,
+                        ActiveScreenSessionID = Session.SessionID,
+                        ActiveScreenScrnID = Session.ActiveScrnId
+                    };
+                currentChatMessages.Add(responseMessage);
+                await AddNewChatMessage(responseMessage);
+            }
+            else
+            {
+                //get ChatApp/GetChatResponse
+                JObject askRequestBody = new JObject();
+                askRequestBody["COMP_CODE"] = Session.CompCode;
+                askRequestBody["DOC_TYPE"] = currentChatbotVer.DOC_TYPE;
+                askRequestBody["DEPT_CODE"] = currentChatbotVer.DEPT_CODE;
+                askRequestBody["RUN_NO"] = currentChatbotVer.RUN_NO;
+                askRequestBody["UserPrompt"] = newMessage.MESG_CONT;
+
+                askRequestBody["USER_ID"] = Session.UserID;
+                askRequestBody["ShowQuery"] = showQuery;
+
+                // Include past messages in the DETAILS
+                var pastMessages = currentChatMessages
+                    .TakeLast(5) // Take the last 5 messages
+                    .Select(m => new
+                    {
+                        MESG_ROLE = m.MESG_ROLE,
+                        MESG_CONT = m.MESG_CONT,
+                        ListOfDataSource = m.ListOfDataSource,  // Include selected datasources
+                        Documents = m.Documents                 // Include uploaded files for Claude follow-up context
+                    }).ToList();
+                askRequestBody["DETAILS"] = JArray.FromObject(pastMessages);
+
+                // additional instructions
+                askRequestBody["SystemPersona"] = answerGenerationConfiguration.SystemPersona;
+                askRequestBody["AITemp"] = answerGenerationConfiguration.Temperature;
+                // askRequestBody["AITopP"] = 0.5m;
+                // askRequestBody["MaxToken"] = 1000;
+                askRequestBody["RespLen"] = answerGenerationConfiguration.ResponseLength switch
+                {
+                    1024 => "Succinct",
+                    2048 => "Standard",
+                    3072 => "Thorough",
+                    _ => "Standard" // Optional fallback
+                };
+
+                askRequestBody["UserPersona"] = answerGenerationConfiguration.UserPersona;
+                askRequestBody["StrictlyDataSourceFlag"] = answerGenerationConfiguration.StrictlyDataSourceFlag;
+                askRequestBody["ActiveScreenFlag"] = answerGenerationConfiguration.ActiveScreenFlag;
+                askRequestBody["ActiveScreenUserID"] = Session.UserID;
+                askRequestBody["ActiveScreenSessionID"] = Session.SessionID;
+                askRequestBody["ActiveScreenScrnID"] = Session.ActiveScrnId;
+
+                // Which RECORD is open, lifted straight off the EpfScreen URL. Without these the
+                // server can only guess it by scraping the newest session-log row for the screen —
+                // which goes stale on cache-served navigation and fails silently. Sent per message,
+                // so moving to another record mid-conversation is picked up. When no record screen
+                // is open these stay absent and the server keeps its previous behaviour.
+                if (ActiveScreenContext.TryGet(Session, out string scrnCtxId, out string scrnCtxKeys, out string scrnCtxParam))
+                {
+                    askRequestBody["ActiveScreenScrnID"] = scrnCtxId;
+                    askRequestBody["ActiveScreenKeys"] = scrnCtxKeys;
+                    askRequestBody["ActiveScreenParam"] = scrnCtxParam;
+                }
+
+                // For Claude/Responses API models with non-Excel file uploads, include files inline in the request
+                if (newMessage.Documents.Any() && isInlineFileModel)
+                {
+                    askRequestBody["Files"] = JArray.FromObject(newMessage.Documents
+                        .Select(d => new { d.FileName, d.FileType, d.Base64Data }));
+                }
+
+                Console.WriteLine(askRequestBody);
+                JObject askResponse = await Session.PostJsonAsync<JObject>("ChatApp/GetChatResponse", askRequestBody);
+                // if askResponse is null, create a error message
+                if (askResponse == null)
+                {
+                    askResponse = new JObject();
+                    askResponse["Response"] = new JObject();
+                    askResponse["Response"]["Response"] = "An error occurred while processing your request. Please try again later.";
+                    askResponse["Response"]["InputTokens"] = 0;
+                    askResponse["Response"]["OutputTokens"] = 0;
+                }
+                newLineNum += 10;
+                SV_OPENAI_CHAT_HIST_DETL responseMessage = new SV_OPENAI_CHAT_HIST_DETL
+                    {
+                        COMP_CODE = Session.CompCode,
+                        DOC_TYPE = "AIH",
+                        DEPT_CODE = currentChat.DEPT_CODE,
+                        RUN_NO = currentChat.RUN_NO,
+                        LINE_NO = newLineNum,
+                        CREA_DATE = DateTime.Now,
+                        CREA_BY = "Assistant",
+                        TIME_LOG = DateTime.Now,
+                        USER_LOG = Session.UserID,
+                        MESG_ROLE = "Assistant",
+                        MESG_CONT = $"{askResponse["Response"]["Response"]}",
+                        AI_TEMP = answerGenerationConfiguration.Temperature,
+                        RESP_LENGTH = answerGenerationConfiguration.ResponseLength,
+                        NO_OF_DOCS = answerGenerationConfiguration.NumberOfDocumentsForRetrieval,
+                        USER_PERSONA = answerGenerationConfiguration.UserPersona,
+                        SYSTEM_PERSONA = answerGenerationConfiguration.SystemPersona,
+                        Documents = new List<FileSearchInfo>(),
+                        ListOfDataSource = null,
+                        StrictlyDataSourceFlag = answerGenerationConfiguration.StrictlyDataSourceFlag,
+                        ActiveScreenFlag = answerGenerationConfiguration.ActiveScreenFlag,
+                        ActiveScreenUserID = Session.UserID,
+                        ActiveScreenSessionID = Session.SessionID,
+                        ActiveScreenScrnID = Session.ActiveScrnId,
+                    // Token Usage
+                        RSRV_NUM_1 = askResponse["Response"]["InputTokens"]?.ToObject<decimal>() ?? 0,
+                        RSRV_NUM_2 = askResponse["Response"]["OutputTokens"]?.ToObject<decimal>() ?? 0
+                    };
+                currentChatMessages.Add(responseMessage);
+                await AddNewChatMessage(responseMessage);
+
+                await ModuleLaunch(askResponse["Response"]["Response"].ToString());
+            }
+            waitingResponse = false;
+            if (currentChat.DETAILS.Count > 4 & currentChat.CHAT_TOPIC == "New Topic" & currentChat.CHAT_DESC == "This is a new chat")
+            {
+                await UpdateChatTopicAndDescription();
+            }
+            StateHasChanged(); // This forces a re-render of the component
+            await Task.Delay(300);
+            await ChatJS.InvokeVoidAsync("scrollToBottom", "chatbox-card");
+        }
+        suggestions = await GetChatSuggestionsAsync();
+    }
+    #endregion
+
+
+    #region helper
+    private async Task<string> ConvertFileToBase64Async(string filePath)
+    {
+        byte[] buffer = await File.ReadAllBytesAsync(filePath);
+        return Convert.ToBase64String(buffer);
+    }
+
+    private bool boolNewChat()
+    {
+        if (currentChat.DETAILS.Count == 1 && currentChat.DETAILS[0].MESG_ROLE.Contains("Assistant"))
+        {
+            return true;
+        }
+        return false;
+    }
+
+    private void UpdateUserInput(string input)
+    {
+        userInput = input;
+    }
+
+    // private async Task OnCompletedAsync(IEnumerable<FluentInputFileEventArgs> newFiles)
+    // {
+    //     List<FluentInputFileEventArgs> filesToDelete = new List<FluentInputFileEventArgs>();
+
+    //     IEnumerable<FluentInputFileEventArgs> verifiedFiles = newFiles.Where(file =>
+    //     {
+    //         string extension = Path.GetExtension(file.Name)?.ToLower();
+    //         long fileSize = file.Size;
+
+    //         // Check both extension and size validity
+    //         if (AllowedExtensions.Contains(extension) && fileSize <= maxFileSize*1024*1024)
+    //         {
+    //             return true;
+    //         }
+    //         else
+    //         {
+    //             file.LocalFile.Delete();
+    //             return false;
+    //         }
+    //     });
+    //     Files.AddRange(verifiedFiles);
+    // }
+    private async Task OnCompletedAsync(IEnumerable<FluentInputFileEventArgs> newFiles)
+    {
+        List<FluentInputFileEventArgs> verifiedFiles = new();
+        int currentFileCount = Files.Count;
+
+        foreach (var file in newFiles)
+        {
+            string extension = Path.GetExtension(file.Name)?.ToLower();
+            long fileSize = file.Size;
+
+            // Validate maximum file count
+            if (currentFileCount >= maxFileCount)
+            {
+                await MessageService.ShowMessageBarAsync($"Maximum {maxFileCount} files allowed. Cannot add more.", MessageIntent.Warning, "MESSAGES_TOP");
+                // await ChatJS.InvokeVoidAsync("errorAlert", $"Maximum {maxFileCount} files allowed. Cannot add more.");
+                break;
+            }
+
+            // Validate file type
+            if (!AllowedExtensions.Contains(extension))
+            {
+                await MessageService.ShowMessageBarAsync($"Unsupported file type: {extension}. Allowed types: {AllowedExtensionsString}", MessageIntent.Warning, "MESSAGES_TOP");
+                // await ChatJS.InvokeVoidAsync("errorAlert", $"Unsupported file type: {extension}. Allowed types: {AllowedExtensionsString}");
+                file.LocalFile?.Delete();
+                continue;
+            }
+
+            // Validate file size
+            if (fileSize > maxFileSize * 1024 * 1024)
+            {
+                await MessageService.ShowMessageBarAsync($"File \"{file.Name}\" exceeds the size limit of {maxFileSize} MB.", MessageIntent.Warning, "MESSAGES_TOP");
+                // await ChatJS.InvokeVoidAsync("errorAlert", $"File \"{file.Name}\" exceeds the size limit of {maxFileSize} MB.");
+                file.LocalFile?.Delete();
+                continue;
+            }
+
+            // Check if an Excel file is already uploaded
+            bool existingExcelFile = Files.Any(file => file.ContentType == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            bool existingOtherFiles = Files.Any(file => file.ContentType != "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            // Validate if uploading an Excel file while another Excel file already exists
+            if (file.ContentType == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" && (existingExcelFile || existingOtherFiles))
+            {
+                await MessageService.ShowMessageBarAsync("Cannot upload more than one Excel file or upload an Excel file when other file types already exist.", MessageIntent.Warning, "MESSAGES_TOP");
+                // await ChatJS.InvokeVoidAsync("errorAlert", "Cannot upload more than one Excel file or upload an Excel file when other file types already exist.");
+                file.LocalFile?.Delete();
+                continue;
+            }
+            // Validate if uploading other file types while an Excel file already exists
+            if (file.ContentType != "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" && existingExcelFile)
+            {
+                await MessageService.ShowMessageBarAsync("Cannot upload other file types when an Excel file already exists.", MessageIntent.Warning, "MESSAGES_TOP");
+                // await ChatJS.InvokeVoidAsync("errorAlert", "Cannot upload other file types when an Excel file already exists.");
+                file.LocalFile?.Delete();
+                continue;
+            }
+
+            // If file is valid, add to the list
+            verifiedFiles.Add(file);
+            currentFileCount++;
+        }
+
+        Files.AddRange(verifiedFiles);
+    }
+
+
+    private async Task DeleteFile(string fileNameToDelete)
+    {
+        Files.RemoveAll(file => file.Name == fileNameToDelete);
+        foreach (var file in Files)
+        {
+            if (file.Name.Equals(fileNameToDelete))
+            {
+                file.LocalFile?.Delete();
+            }
+        }
+    }
+
+    private AnswerGenerationConfiguration answerGenerationConfiguration = new()
+        {
+            NumberOfDocumentsForRetrieval = 5,
+        // UserPersona = "analyst",
+        // SystemPersona = "an Assistant",
+            UserPersona = "guidance seeker",
+            SystemPersona = "AI Information Assistant",
+            ResponseLength = 2048,
+            Temperature = 0.6m,
+            DataSourceList = new List<SV_MF_OPENAI_DETL_DOC>
+            {
+                new SV_MF_OPENAI_DETL_DOC {
+                    COMP_CODE = "COMP",
+                    DOC_TYPE = "TEST",
+                    DEPT_CODE = "TEST",
+                    RUN_NO = "AAAAA",
+                    LINE_NO = 0m,
+                    DOC_NO = 1m,
+                    CHUNK_ID = "Aafjweegubwgwge",
+                    TITLE = "DATA SOURCE 1",
+                    FILE_NAME = "data_source_1.pdf",
+                    CONTENT = "",
+                    FILE_URL = "",
+                    SC_GRP = "",
+                    ACES_ID = "",
+                    FLAG_OPTION = 1,
+                    FILE_TYPE = "PDF"
+                },
+                new SV_MF_OPENAI_DETL_DOC {
+                    COMP_CODE = "TEST",
+                    DOC_TYPE = "TEST",
+                    DEPT_CODE = "TEST",
+                    RUN_NO = "AAAAA",
+                    LINE_NO = 0m,
+                    DOC_NO = 1m,
+                    CHUNK_ID = "Aafjweegubwgwge",
+                    TITLE = "DATA SOURCE 2",
+                    FILE_NAME = "data_source_2.pdf",
+                    CONTENT = "",
+                    FILE_URL = "",
+                    SC_GRP = "",
+                    ACES_ID = "",
+                    FLAG_OPTION = 1,
+                    FILE_TYPE = "PDF"
+                },
+            },
+            StrictlyDataSourceFlag = 1, // strictly referring to datasources on by default
+            ActiveScreenFlag = 0  // active screen flag off by default
+        };
+
+    private decimal GetMaxLineNo(IEnumerable<SV_OPENAI_CHAT_HIST_DETL> currentChatMessages)
+    {
+        decimal maxLineNo = currentChatMessages.Any() ? currentChatMessages.Max(detl => detl.LINE_NO) : 0;
+        return maxLineNo;
+    }
+
+    private void ToggleDownloadOptions(string lineNo)
+    {
+        // Toggle visibility for the clicked message's RUN_NO
+        if (downloadOptionsVisibleFor == lineNo)
+        {
+            downloadOptionsVisibleFor = null; // Hide if already visible
+        }
+        else
+        {
+            downloadOptionsVisibleFor = lineNo; // Show for the selected RUN_NO
+        }
+    }
+
+    private async void GenerateAndDownload(int format, string sqlDocGenHTML)
+    {
+
+        JObject postData = new JObject();
+        postData["format"] = format;
+        postData["data"] = sqlDocGenHTML;
+
+        string format_ext = format switch
+        {
+            1 => "docx",
+            2 => "pdf",
+            3 => "xlsx",
+            _ => "docx"
+        };
+
+        var fileBytes = await Session.PostJsonAsync<byte[]>("SQLDocGen/GenerateFile", postData);
+        //var fileName = $"sql_doc_gen_{DateTime.Now:yyyyMMddHHmmss}.{format_ext}";
+        var fileName = $"doc_gen_{DateTime.Now:yyyyMMddHHmmss}.{format_ext}";
+        await ChatJS.InvokeVoidAsync("downloadFileFromBytes", fileName, fileBytes);
+
+    }
+
+    private void ToggleSuggestionsVisibility()
+    {
+        suggestionsVisible = !suggestionsVisible;
+    }
+
+    private async Task LoadSuggestionsInBackgroundAsync()
+    {
+        if (boolNewChat()) return; // no history yet — nothing to suggest
+        suggestions = await GetChatSuggestionsAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task ModuleLaunch(string responseHtml)
+    {
+        if (!string.IsNullOrEmpty(responseHtml) && responseHtml.Contains("Epf"))
+        {
+            Console.WriteLine("html:\n" + responseHtml);
+            // Extract the first URL containing "Epf" using regex
+            var regex = new Regex(@"<a href=""([^""]*Epf[^""]*)""");
+
+            var match = regex.Match(responseHtml);
+
+            if (match.Success)
+            {
+                string firstEpfLink = match.Groups[1].Value;
+                Console.WriteLine("Extracted Link: " + firstEpfLink);
+
+                // Invoke JavaScript to open the link in a new tab
+                await ChatJS.InvokeVoidAsync("launchMod", firstEpfLink);
+            }
+        }
+    }
+
+    //For UAT Feedback
+    private void OpenFeedbackForm()
+    {
+        ChatJS.InvokeVoidAsync("openWindow", "https://forms.office.com/r/v49p1zeVKe", "_blank");
+    }
+
+
+    // For Error MessageBox
+    private async Task HandleErrorDialogResult(DialogResult result)
+    {
+        if (result.Cancelled)
+        {
+            // Perform the refresh action
+            await JS.InvokeVoidAsync("location.reload"); // Reload the page
+        }
+    }
+
+    private async Task showErrorMsgBox(string msgTitle, string msgMessage, string msgMessageDetl, string secondary = "")
+    {
+        DialogParameters<MessageBoxContent> errorParameters;
+        if (secondary == "")
+        {
+            errorParameters = new DialogParameters<MessageBoxContent>
+                {
+                    Content = new MessageBoxContent
+                    {
+                        Title = msgTitle,
+                        Message = msgMessage,
+                        Intent = MessageBoxIntent.Error,
+                        Icon = new Icons.Filled.Size16.ErrorCircle(), // Set an appropriate error icon
+                        IconColor = Color.Error, // Ensure the icon matches the error theme
+                    },
+                    Alignment = HorizontalAlignment.Center,
+                    Modal = true,
+                    PreventDismissOnOverlayClick = true,
+                    PreventScroll = true,
+                    ShowDismiss = false, // Remove the dismiss button
+                    PrimaryAction = "Close",
+                    PrimaryActionEnabled = true,
+                    SecondaryAction = "",
+                    SecondaryActionEnabled = false,
+                    ShowTitle = false,
+                    OnDialogResult = EventCallback.Factory.Create<DialogResult>(this, HandleErrorDialogResult),
+                // DialogBodyStyle = "background-color: transparent; padding: 0;", // Remove white background and padding
+                };
+        }
+        else
+        {
+            errorParameters = new DialogParameters<MessageBoxContent>
+                {
+                    Content = new MessageBoxContent
+                    {
+                        Title = msgTitle,
+                        Message = msgMessage,
+                        Intent = MessageBoxIntent.Error,
+                        Icon = new Icons.Filled.Size16.ErrorCircle(), // Set an appropriate error icon
+                        IconColor = Color.Error, // Ensure the icon matches the error theme
+                        MarkupMessage = new MarkupString($@"
+            <div id='error-container' style='text-align: center; margin-bottom: 5px; display: flex; align-items: center; justify-content: center; gap: 5px; cursor: pointer;'>
+                <span id='details-arrow' style='
+                    font-size: 1.5rem;
+                    display: inline-block;
+                    transition: transform 0.3s ease;
+                    transform: rotate(180deg);'>&#9660;
+                </span>
+                <span style='font-size: 0.9rem; color: #555;'>Click for Error Details</span>
+            </div>
+            <div id='details-content' style='display: none; font-size: 0.9rem; color: #721c24; margin-top: 10px;'>
+                {msgMessageDetl} <!-- Replace with your details content -->
+            </div>
+        ")
+                    },
+                    Alignment = HorizontalAlignment.Center,
+                    Modal = true,
+                    PreventDismissOnOverlayClick = true,
+                    PreventScroll = true,
+                    ShowDismiss = false, // Remove the dismiss button
+                    PrimaryAction = "",
+                    PrimaryActionEnabled = false,
+                    SecondaryAction = secondary,
+                    SecondaryActionEnabled = true,
+                    ShowTitle = false,
+                    OnDialogResult = EventCallback.Factory.Create<DialogResult>(this, HandleErrorDialogResult),
+                // DialogBodyStyle = "background-color: transparent; padding: 0;", // Remove white background and padding
+                };
+        }
+
+        DialogService.ShowMessageBox(errorParameters);
+
+        // Add a short delay to ensure the DOM is updated
+        // await Task.Delay(100);
+
+        // Register the toggle function
+        await ChatJS.InvokeVoidAsync("registerToggleFunction");
+
+    }
+
+    #endregion
+
+
+    #region Panels
+    public async Task OpenPanelRightAsync(string panelName)
+    {
+        if (panelName.Equals("AnswerGenerationConfiguration"))
+        {
+            var dataSources = await GetDataSources();
+            answerGenerationConfiguration.DataSourceList = dataSources;
+
+            // Check if GPT-5-mini model is selected (case-insensitive check)
+            string deploymentName = currentChatbotVer.DEPL_NAME ?? string.Empty;
+            string modelName = currentChatbotVer.MDL_NAME ?? string.Empty;
+            answerGenerationConfiguration.IsGpt5 = deploymentName.Contains("gpt-5", StringComparison.OrdinalIgnoreCase) ||
+                                                      modelName.Contains("gpt-5", StringComparison.OrdinalIgnoreCase);
+
+            // Organize SQL objects under "Database Sources"
+            foreach (var ds in dataSources)
+            {
+                if (ds.MDL_CLAS == "SQL")
+                {
+                    ds.INDX_NAME = "Database Sources"; // Ensure SQL objects have a common index name
+                }
+            }
+
+            IDialogReference dialog = await DialogService.ShowPanelAsync<AIConfigurationPanel>(
+                answerGenerationConfiguration,
+                new DialogParameters<AnswerGenerationConfiguration>
+                    {
+                        Content = answerGenerationConfiguration,
+                        Alignment = HorizontalAlignment.Right,
+                        Title = "Configure answer generation",
+                        PrimaryAction = "Close",
+                        SecondaryAction = "",
+                        SecondaryActionEnabled = false,
+                        ShowTitle = false
+                    });
+
+            DialogResult result = await dialog.Result;
+            StateHasChanged();
+            Console.WriteLine($"AnswerGenerationConfiguration -> {result}");
+            // Console.WriteLine($"AnswerGenerationConfiguration -> {answerGenerationConfiguration.UserPersona}");
+            // Console.WriteLine($"AnswerGenerationConfiguration -> {answerGenerationConfiguration.SystemPersona}");
+            // Console.WriteLine($"AnswerGenerationConfiguration -> {answerGenerationConfiguration.ResponseLength}");
+            // Console.WriteLine($"AnswerGenerationConfiguration -> {answerGenerationConfiguration.Temperature}");
+            // Console.WriteLine($"AnswerGenerationConfiguration -> {answerGenerationConfiguration.StrictlyDataSourceFlag}");
+            // Console.WriteLine($"AnswerGenerationConfiguration -> {answerGenerationConfiguration.SelectedOptions}");
+            Console.WriteLine("Datasource List: ");
+            foreach (var ds in answerGenerationConfiguration.DataSourceList)
+            {
+                Console.WriteLine($"Index Name: {ds.INDX_NAME}");
+                foreach (var itm in ds.DATA_SRC)
+                {
+                    Console.WriteLine($"\tDATA_SRC: {itm.ToString()}");
+                }
+                Console.WriteLine($"Model Class: {ds.MDL_CLAS}");
+                Console.WriteLine($"SYS MSG: {ds.SYS_MSG}");
+            }
+            Console.WriteLine("Selected Options:");
+            foreach (var kvp in answerGenerationConfiguration.SelectedOptions)
+            {
+                Console.WriteLine($"Index Name: {kvp.Key}");
+                Console.WriteLine($"Selected Data Sources: {string.Join(", ", kvp.Value)}");
+            }
+        }
+        else if (panelName.Equals("Information"))
+        {
+            Information chatBotInformation = new()
+                {
+                    BuildVersion = "1",
+                    Instance = $"{currentChatbotVer.DOC_TYPE} {currentChatbotVer.DEPT_CODE} {currentChatbotVer.RUN_NO}",
+                    AzureOpenAIGPTDeploymentName = $"{currentChatbotVer.DEPL_NAME}",
+                // AzureOpenAIGPTModelName = "CREATE FUNC FOR THIS // ADD to App Settings",
+                // AzureOpenAIGPTModelVersion = "CREATE FUNC FOR THIS // ADD to App Settings",
+                // OpenSourceEmbeddingsModel = "CREATE FUNC FOR THIS // ADD to App Settings",
+                // AzureAISearchServiceName = "CREATE FUNC FOR THIS // ADD to App Settings",
+                // AzureAISearchIndexName = "CREATE FUNC FOR THIS // ADD to App Settings",
+                // SystemLanguage = "CREATE FUNC FOR THIS // ADD to App Settings",
+                };
+            IDialogReference dialog = await DialogService.ShowPanelAsync<InformationPanel>(chatBotInformation, new DialogParameters<Information>()
+                {
+                    Content = chatBotInformation,
+                    Alignment = HorizontalAlignment.Right,
+                    Title = $"Information",
+                    PrimaryAction = "Close",
+                    SecondaryAction = "",
+                    SecondaryActionEnabled = false,
+                    ShowTitle = false,
+                });
+            DialogResult result = await dialog.Result;
+        }
+        else if (panelName.Equals("ChatList"))
+        {
+            ChatSelection chatSelection = new ChatSelection
+                {
+                    ChatHistory = userChatHistory,
+                    CurrentChat = currentChat
+                };
+            IDialogReference dialog = await DialogService.ShowPanelAsync<ChatListPanel>(chatSelection, new DialogParameters<ChatSelection>()
+                {
+                    Content = chatSelection,
+                    Alignment = HorizontalAlignment.Right,
+                    Title = $"Chats",
+                    PrimaryAction = "Close",
+                    SecondaryAction = "",
+                    SecondaryActionEnabled = false,
+                    ShowTitle = false,
+                });
+
+            DialogResult result = await dialog.Result;
+
+            if (!chatSelection.SelectedChatHistory.IsNull())
+            {
+                if (!currentChat.RUN_NO.Equals(chatSelection.SelectedChatHistory.RUN_NO))
+                {
+                    currentChat = chatSelection.SelectedChatHistory;
+                    currentChat.DETAILS = (await GetChatHistDetl(currentChat.RUN_NO));
+                    currentChatMessages = currentChat.DETAILS;
+                    Console.WriteLine($"{currentChat.COMP_CODE}-{currentChat.DOC_TYPE}-{currentChat.DEPT_CODE}-{currentChat.RUN_NO}");
+                    Console.WriteLine($"{currentChatMessages.Count}");
+                    suggestions = await GetChatSuggestionsAsync();
+                    StateHasChanged();
+                }
+            }
+            if (!chatSelection.ToDeleteChatHistory.IsNull())
+            {
+                await DeleteChat(chatSelection.ToDeleteChatHistory);
+                //if to be delete chat is same as current chat, need create new chat
+                if (userChatHistory.Count == 0)
+                {
+                    await NewChat();
+                    StateHasChanged();
+                }
+                else
+                {
+
+                }
+            }
+        }
+        else if (panelName.Equals("AdminPanel"))
+        {
+            // Fetch the data sources from the API
+            var dataSources = await GetDataSources();
+
+            // Update the AnswerGenerationConfiguration object with the fetched data
+            answerGenerationConfiguration.DataSourceList = dataSources;
+            AdminPanelModel adminPanelModel = new()
+            {
+                // CurrentChatBotVer = currentChatbotVer,
+                // DataSourceList = answerGenerationConfiguration.DataSourceList
+            };
+
+            IDialogReference dialog = await DialogService.ShowPanelAsync<AdminPanel>(adminPanelModel, new DialogParameters<AdminPanelModel>()
+                {
+                    Content = adminPanelModel,
+                    Alignment = HorizontalAlignment.Right,
+                    Title = "Admin Panel",
+                    PrimaryAction = "Close",
+                    SecondaryAction = "",
+                    SecondaryActionEnabled = false,
+                    ShowTitle = false,
+                //make admin panel wider than others
+                    Width = "95vw",
+                    Height = "100vh",
+                });
+
+            DialogResult result = await dialog.Result;
+        }
+    }
+    #endregion
+
+
+
+    #region GetPromoMsg
+    private async Task<string> GetPromoMsg()
+    {
+        var promoMsg = "";
+        if (currentChatbotVer.PROMO_MSG_REF_ID.HasValue)
+        {
+            var promoID = currentChatbotVer.PROMO_MSG_REF_ID;
+            var response = await Session.GetJsonAsync<JObject>($"ChatApp/OpenAIPromoMsg/{promoID}");
+            try
+            {
+                promoMsg = response["PROMO_MSG"]?.ToString();
+            }
+            catch (Exception e)
+            {
+                promoMsg = "Hello! How can I help you today?";
+            }
+        }
+        else
+        {
+            promoMsg = "Hello! How can I help you today?";
+        }
+
+        return promoMsg;
+    }
+    #endregion
+
+    #region changeChatBotVersion
+    private async Task OnChatbotVersionChanged(ChangeEventArgs e)
+    {
+        string newRunNo = e.Value.ToString();
+        // Find the selected chatbot version from the list
+        var selectedChatbot = userChatbotVerLs.FirstOrDefault(c => c.RUN_NO == newRunNo);
+
+        if (selectedChatbot != null)
+        {
+            currentChatbotVer = selectedChatbot;
+
+            // Reinitialize chat history and current chat
+            userChatHistory = (await GetAllChatHist())
+                .OrderByDescending(item => long.TryParse(item.RUN_NO, out var runNo) ? runNo : long.MaxValue)
+                .ToList();
+
+            if (userChatHistory.Count == 0)
+            {
+                userChatHistory.Add(await CreateNewChat());
+                userChatHistory = userChatHistory
+                    .OrderByDescending(item => long.TryParse(item.RUN_NO, out var runNo) ? runNo : long.MaxValue)
+                    .ToList();
+            }
+
+            currentChat = userChatHistory[0];
+
+            if (!currentChat.IsNull())
+            {
+                currentChat.DETAILS = await GetChatHistDetl(currentChat.RUN_NO);
+                currentChatMessages = currentChat.DETAILS;
+                lineNumber = GetMaxLineNo(currentChatMessages);
+            }
+
+            if (!boolNewChat()) // check if current chat is already a new chat
+            {
+                userChatHistory.Add(await CreateNewChat());
+                userChatHistory = userChatHistory.OrderByDescending(item => long.TryParse(item.RUN_NO, out var runNo) ? runNo : long.MaxValue).ToList();
+                currentChat = userChatHistory[0];
+
+                currentChat.DETAILS = (await GetChatHistDetl(currentChat.RUN_NO));
+                currentChatMessages = currentChat.DETAILS;
+                lineNumber = GetMaxLineNo(currentChatMessages);
+            }
+
+            // Update UI immediately so model switch feels instant
+            StateHasChanged();
+            await ChatJS.InvokeVoidAsync("scrollToBottom", "chatbox-card");
+            await MessageService.ShowMessageBarAsync(options =>
+            {
+                options.Intent = MessageIntent.Success;
+                options.Title = $"Chatbot Deployment swapped to: {currentChatbotVer.MDL_NAME}";
+                options.Timeout = 5;
+                options.Section = "MESSAGES_TOP";
+            });
+
+            // Generate suggestions after UI is already updated
+            suggestions = await GetChatSuggestionsAsync();
+            StateHasChanged();
+        }
+    }
+    #endregion
+
+
+    // int counter = 0;
+    // private async Task AddInTopBar_Sample()
+    // {
+    //     var message = $"Simple message #{counter++}";
+    //     var type = Enum.GetValues<MessageIntent>()[counter % 4];
+    //     await MessageService.ShowMessageBarAsync(message, type, "MESSAGES_TOP");
+    // }
+
+    // private async Task TEST_SCREEN()
+    // {
+    //     // Session.ShowMessage("TESTING???");
+    //     // Session.ToastMessage("TESTING???", ToastMessageType.success);
+    //     // await MessageService.ShowMessageBarAsync(Session.ActiveScrnId, MessageIntent.Info, "MESSAGES_TOP");
+
+    //     // timed messages
+    //     await MessageService.ShowMessageBarAsync(options =>
+    //     {
+    //         options.Intent = MessageIntent.Success;
+    //         options.Title = $"Simple timed message";
+    //         options.Body = $"test body";
+    //         // options.Link = link;
+    //         options.Timestamp = DateTime.Now;
+    //         options.Timeout = 5;
+    //         options.Section = "MESSAGES_TOP";
+    //     });
+    // }
+    // private async Task TEST_SCREEN()
+    // {
+    //     await MessageService.ShowMessageBarAsync(Session.ActiveScrnId, MessageIntent.Info, "MESSAGES_TOP");
+    //     await MessageService.ShowMessageBarAsync(Session.SessionID, MessageIntent.Info, "MESSAGES_TOP");
+    // }
+    // private async Task TEST_SCREEN()
+    // {
+    //     await MessageService.ShowMessageBarAsync(Session.UserID, MessageIntent.Info, "MESSAGES_TOP");
+    //     await MessageService.ShowMessageBarAsync(Session.ActiveScrnId, MessageIntent.Info, "MESSAGES_TOP");
+    //     await MessageService.ShowMessageBarAsync(Session.SessionID, MessageIntent.Info, "MESSAGES_TOP");
+
+    //     var active_screen_data = await Session.GetJsonAsync<JObject>($"ChatApp/ActiveSreenData/{Session.UserID}/{Session.SessionID}/{Session.ActiveScrnId}");
+    //     Console.WriteLine(active_screen_data);
+    //     // await MessageService.ShowMessageBarAsync(active_screen_data.ToString(), MessageIntent.Info, "MESSAGES_TOP");
+    // }
+}

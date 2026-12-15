@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- Dashboard dev host (round 2a, 9 Dec 2026): serves the drawing script's test page and answers it with the SAME counter
+       code the API ships (DashboardCounter), against the PC test database. Development only - this PC, Windows login,
+       company SDA by default. Not deployed anywhere.
+       usage: dotnet run -c Release   (http://localhost:5198/) -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\MecWise.Blazor_V6.8\Server\MecWise.Blazor.Api.Services\ChatApp\ViewBuilder\ViewCatalog.cs" Link="ViewBuilder\ViewCatalog.cs" />
+    <Compile Include="..\..\MecWise.Blazor_V6.8\Server\MecWise.Blazor.Api.Services\ChatApp\ViewBuilder\ViewPlan.cs" Link="ViewBuilder\ViewPlan.cs" />
+    <Compile Include="..\..\MecWise.Blazor_V6.8\Server\MecWise.Blazor.Api.Services\ChatApp\ViewBuilder\ViewCalc.cs" Link="ViewBuilder\ViewCalc.cs" />
+    <Compile Include="..\..\MecWise.Blazor_V6.8\Server\MecWise.Blazor.Api.Services\ChatApp\ViewBuilder\ViewBuilderApi.cs" Link="ViewBuilder\ViewBuilderApi.cs" />
+    <Compile Include="..\..\MecWise.Blazor_V6.8\Server\MecWise.Blazor.Api.Services\ChatApp\Dashboard\*.cs" Link="Dashboard\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Data.SqlClient" Version="4.8.6" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+</Project>

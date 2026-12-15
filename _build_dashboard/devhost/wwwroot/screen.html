@@ -1,0 +1,63 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dashboard on a screen - step 4 test page</title>
+<style>
+  body { font: 13px Roboto, "Segoe UI", sans-serif; margin: 16px; background: #f4f4f6; }
+  .bar { margin-bottom: 10px; display: flex; gap: 8px; align-items: center; }
+  .col { background: #fff; border: 1px solid #ddd; padding: 8px; margin-bottom: 12px; }
+  h4 { margin: 4px 0 6px; font-weight: 500; }
+  #calls { font: 12px monospace; white-space: pre-wrap; background: #fff; border: 1px solid #ddd; padding: 6px; max-height: 160px; overflow: auto; }
+</style>
+</head>
+<body>
+<!-- Stand-in for a MecWise screen made from a form (step 4): each dashboard is the screen's Literal (id "<instance>__<item>") holding
+     the box the Form Builder writes; the session and the screen's .NET object are stand-ins that record what the script asks. -->
+<div class="bar">
+  <button id="addLate" type="button">Add a box later (a tab opens)</button>
+  <button id="removeLate" type="button">Remove it (the tab closes)</button>
+  <button id="reload" type="button">Load the script again (the screen opens again)</button>
+</div>
+<div id="screen">
+  <div class="col"><h4>Designed (TEST_SYNC's saved design), events named</h4>
+    <div id="INST1__designed" class="field-literal-no-label-margin"><div class="vdash-screen" data-vdash-scrn="TEST_SYNC" data-vdash-field="designed" data-vdash-click="Y" data-vdash-onrender="Dash_OnRender" data-vdash-onfilter="Dash_OnFilter" style="height:430px">Dashboard SV_MF_CARD</div></div>
+  </div>
+  <div class="col"><h4>Program's picks, ClickToFilter off</h4>
+    <div id="INST1__picks" class="field-literal-no-label-margin"><div class="vdash-screen" data-vdash-scrn="TEST_SYNC" data-vdash-field="picks" data-vdash-click="N" style="height:300px">Dashboard AV_SV_RPT_DIVERSITY</div></div>
+  </div>
+  <div class="col"><h4>A screen item that is not a dashboard (the real lookup)</h4>
+    <div id="INST1__dashboard_nope" class="field-literal-no-label-margin"><div class="vdash-screen" data-vdash-scrn="TEST_SYNC" data-vdash-field="dashboard_nope" data-vdash-click="Y" style="height:120px">Dashboard ?</div></div>
+  </div>
+  <div class="col" id="lateCol"><h4>Late box (picks, click on, the screen method is not [JSInvokable])</h4></div>
+</div>
+<div id="calls"></div>
+<script>
+  window.vdCalls = [];        // what the screen's .NET object was asked
+  window.vdPosts = [];        // what the session was asked
+  window.vdEvents = [];       // the DOM events the boxes raised
+  function note(s) { document.getElementById('calls').textContent += s + '\n'; }
+  window._sessionInstance = {
+    invokeMethodAsync: function (method, url, body) {
+      window.vdPosts.push({ method: method, url: url, body: JSON.parse(body) });
+      return fetch('/api/show', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body }).then(function (r) { return r.text(); });
+    }
+  };
+  window._formFields = { INST1: { instance: { invokeMethodAsync: function (name, json) {
+    window.vdCalls.push({ name: name, payload: JSON.parse(json) }); note(name + ' ' + json);
+    if (name === 'NotInvokable') return Promise.reject(new Error("The type 'Screen' does not contain a public invokable method with [JSInvokableAttribute(\"NotInvokable\")]."));
+    return Promise.resolve(null);
+  } } } };
+  document.addEventListener('vdash:filterchanged', function (e) { window.vdEvents.push(e.detail); });
+  function loadScript() {          // as _loadScreenScript does: a script tag in the screen
+    var s = document.createElement('script'); s.src = 'js/user-include/viewdashboard-screen.js'; document.getElementById('screen').appendChild(s);
+  }
+  document.getElementById('addLate').onclick = function () {
+    document.getElementById('lateCol').insertAdjacentHTML('beforeend', '<div id="INST1__picks_late" class="field-literal-no-label-margin"><div class="vdash-screen" data-vdash-scrn="TEST_SYNC" data-vdash-field="picks_late" data-vdash-click="Y" data-vdash-onfilter="NotInvokable" style="height:300px">Dashboard</div></div>');
+  };
+  document.getElementById('removeLate').onclick = function () { var x = document.getElementById('INST1__picks_late'); if (x) x.remove(); };
+  document.getElementById('reload').onclick = loadScript;
+  loadScript();
+</script>
+</body>
+</html>

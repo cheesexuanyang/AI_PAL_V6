@@ -1,0 +1,31 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 18
+VisualStudioVersion = 18.7.11925.98 stable
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Mecwise.HR.Labelling.Client", "Mecwise.HR.Labelling.Client\Mecwise.HR.Labelling.Client.csproj", "{32E2B2C5-F405-43B6-89E1-FA56078965A6}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Mecwise.HR.Labelling.Server", "Mecwise.HR.Labelling.Server\Mecwise.HR.Labelling.Server.csproj", "{582EC7C8-7169-4428-BDF9-C354F5375892}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{32E2B2C5-F405-43B6-89E1-FA56078965A6}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{32E2B2C5-F405-43B6-89E1-FA56078965A6}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{32E2B2C5-F405-43B6-89E1-FA56078965A6}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{32E2B2C5-F405-43B6-89E1-FA56078965A6}.Release|Any CPU.Build.0 = Release|Any CPU
+		{582EC7C8-7169-4428-BDF9-C354F5375892}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{582EC7C8-7169-4428-BDF9-C354F5375892}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{582EC7C8-7169-4428-BDF9-C354F5375892}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{582EC7C8-7169-4428-BDF9-C354F5375892}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {2213BC27-AA41-420D-BED7-50A3EAED3BF7}
+	EndGlobalSection
+EndGlobal

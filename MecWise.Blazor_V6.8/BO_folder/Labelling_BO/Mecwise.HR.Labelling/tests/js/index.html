@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Tile Labelling harness</title>
+<style>
+  body { font-family: Roboto, "Segoe UI", sans-serif; margin: 0; background: #fff; }
+  .bar { height: 56px; background: linear-gradient(90deg, #6c2f8f, #4b3aa8); }
+  .title { font-size: 13px; padding: 10px 16px; border-bottom: 2px solid #8a5cc0; }
+  .fields { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 16px; }
+  .fields div { flex: 1; border: 1px solid #ddd; border-radius: 3px; padding: 3px 8px; font-size: 11px; color: #666; }
+  .fields b { display: block; color: #222; font-weight: 400; font-size: 12px; }
+  #LIT { padding: 0 16px 24px; }
+  #results { white-space: pre-wrap; font: 12px monospace; padding: 8px 16px; }
+</style>
+</head>
+<body>
+<div class="bar"></div>
+<div class="title">Tile Labelling</div>
+<div class="fields"><div>Doc Type<b>TLB</b></div><div>Dept Code<b>GEN</b></div><div>Running No.<b>2610000001</b></div><div>Image<b>DJI_20260915160002_0739_Z.jpg</b></div><div>Use case<b>CHILLI</b></div><div>Tiles done · boxes<b id="progress">10 / 42 · 48 boxes</b></div></div>
+<div id="LIT"></div>
+<div id="LIT2" style="display:none"></div>
+<pre id="results"></pre>
+<script src="fixture.js"></script>
+<script src="../../user-include/TRN_LABEL_BLZ.js"></script>
+<script src="fakebo.js"></script>
+<script src="tests.js"></script>
+</body>
+</html>

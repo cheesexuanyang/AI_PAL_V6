@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard component - test page</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/web/viewdashboard.css">
+<style>
+  body{margin:0;background:#f3f3f4;font:13px/1.4 Roboto,"Segoe UI",system-ui,sans-serif;color:#212529}
+  .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 16px;background:#6b3c88;color:#fff}
+  .bar b{font-weight:500;font-size:14px;margin-right:8px}
+  .bar label{display:inline-flex;gap:6px;align-items:center}
+  .bar input[type=text]{width:260px;padding:4px 8px;border:0;border-radius:3px;font:inherit}
+  .bar select{padding:3px 6px;border:0;border-radius:3px;font:inherit}
+  .bar button{padding:4px 14px;border:0;border-radius:3px;background:#fff;color:#6b3c88;font:inherit;font-weight:500;cursor:pointer}
+  .bar .hint{opacity:.8;font-size:12px}
+  .wrap{padding:14px 16px}
+  .frame{background:#fff;border:1px solid #e2e2e6;border-radius:3px;padding:12px 12px 16px}
+  .frame h2{margin:0 0 4px;font-size:14px;font-weight:500;color:#55585f}
+  .saved{font-size:12px;color:#7b2f8f;font-weight:400}
+  .lnk{border:0;background:none;color:#7b2f8f;text-decoration:underline;font:inherit;font-size:12px;cursor:pointer;padding:0 4px}
+</style>
+</head>
+<body>
+  <div class="bar">
+    <b>Dashboard component: test page</b>
+    <label>View <input type="text" id="view" list="views" value="AV_SV_RPT_DIVERSITY" aria-label="View name"></label>
+    <datalist id="views">
+      <option value="AV_SV_RPT_DIVERSITY"><option value="SV_EMPE_PROFILE"><option value="SV_LEV_EMPE_ETLMT_DETL_DESC">
+      <option value="BV_LEV_EMPE_ETLMT_APLN_SUM"><option value="SV_PAYR_PYMT_EMPE_TRNS_ALL"><option value="SV_MF_COMP">
+    </datalist>
+    <label>Company <select id="comp" aria-label="Company"><option>SDA</option><option>GSS</option><option value="ZZZZ">ZZZZ (no rows)</option></select></label>
+    <label><input type="checkbox" id="click" checked> Click to filter</label>
+    <button type="button" id="go">Show</button>
+    <button type="button" id="design">Design</button>
+    <span class="hint">Test only: this PC's database, not the site.</span>
+  </div>
+  <div class="wrap">
+    <div class="frame"><h2><span id="label">Dashboard</span> <span id="saved" class="saved"></span> <button type="button" id="forget" class="lnk" hidden>Back to the program's picks</button></h2><div id="dash"></div></div>
+  </div>
+<script src="/web/viewdashboard.js"></script>
+<script>
+  let d = null, saved = null;          // saved = the design a form would keep (DDM_FORMS in step 3); this page keeps it in memory only
+  const ask = comp => req => fetch('/api/dashboard?comp=' + encodeURIComponent(comp), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req) })
+    .then(r => r.json());
+  const $ = id => document.getElementById(id);
+  function show() {
+    if (d) d.destroy();
+    const view = $('view').value.trim(), comp = $('comp').value;
+    $('label').textContent = view;
+    $('saved').textContent = saved ? '· the saved design (' + saved.rows.reduce((n, r) => n + r.length, 0) + ' charts)' : '· the program\'s picks';
+    $('forget').hidden = !saved;
+    d = ViewDashboard.mount($('dash'), { view, dashboard: saved, fetch: ask(comp), clickToFilter: $('click').checked });
+    window.dash = d; window.savedCard = saved;
+  }
+  $('go').onclick = () => { saved = null; show(); };
+  $('view').addEventListener('keydown', e => { if (e.key === 'Enter') { saved = null; show(); } });
+  $('forget').onclick = () => { saved = null; show(); };
+  $('design').onclick = () => {
+    const view = $('view').value.trim();
+    ViewDashboard.design({ view, dashboard: saved, fetch: ask($('comp').value), label: view }).then(card => { if (card) { saved = card; show(); } });
+  };
+  const q = new URLSearchParams(location.search);
+  if (q.get('view')) document.getElementById('view').value = q.get('view');
+  if (q.get('comp')) document.getElementById('comp').value = q.get('comp');
+  if (q.get('click') === '0') document.getElementById('click').checked = false;
+  show();
+</script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Console harness for the Dashboard component's server counter (round 1, 9-Dec-2026): the same .cs files the API ships,
+       run against the PC test database. No screen, nothing on the site.
+       usage: dotnet run -c Release [dash dash] checks
+              dotnet run -c Release [dash dash] export <view> <comp> <out.json>     (rows for the prototype comparison: keep them on this PC)
+              dotnet run -c Release [dash dash] summary <view> <comp> <out.json>    (the counter's answers, every chart clicked once)
+              dotnet run -c Release [dash dash] run <view> <comp>                   (one response, printed) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>7.3</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\..\MecWise.Blazor_V6.8\Server\MecWise.Blazor.Api.Services\ChatApp\ViewBuilder\ViewCatalog.cs" Link="ViewBuilder\ViewCatalog.cs" />
+    <Compile Include="..\..\..\MecWise.Blazor_V6.8\Server\MecWise.Blazor.Api.Services\ChatApp\ViewBuilder\ViewPlan.cs" Link="ViewBuilder\ViewPlan.cs" />
+    <Compile Include="..\..\..\MecWise.Blazor_V6.8\Server\MecWise.Blazor.Api.Services\ChatApp\ViewBuilder\ViewCalc.cs" Link="ViewBuilder\ViewCalc.cs" />
+    <Compile Include="..\..\..\MecWise.Blazor_V6.8\Server\MecWise.Blazor.Api.Services\ChatApp\ViewBuilder\ViewBuilderApi.cs" Link="ViewBuilder\ViewBuilderApi.cs" />
+    <Compile Include="..\..\backup_before_own_14dec\Dashboard\*.cs" Link="Dashboard\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Data.SqlClient" Version="4.8.6" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+</Project>

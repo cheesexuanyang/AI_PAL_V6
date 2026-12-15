@@ -1,0 +1,18 @@
+<View>
+  <Header value="Chilli leaf symptoms: review every visible target leaf in this tile. Draw tight boxes around individual leaves, not the canopy."/>
+  <Image name="image" value="$image" zoom="true" zoomControl="true"/>
+  <Text name="proposal_notes" value="$ai_review_notes"/>
+  <RectangleLabels name="symptom" toName="image">
+    <Label value="yellowing" background="#e8b800"/>
+    <Label value="leaf_curl" background="#dc466c"/>
+    <Label value="mosaic_like" background="#4b8cef"/>
+  </RectangleLabels>
+  <TextArea name="consistency" toName="image" perRegion="true" editable="false"/>
+  <Header value="One dominant visible symptom per leaf. If a target leaf cannot be classified reliably, exclude this tile. Add missed boxes before approving."/>
+  <Choices name="review" toName="image" choice="single" required="true">
+    <Choice value="approved_positive"/>
+    <Choice value="approved_negative"/>
+    <Choice value="exclude"/>
+  </Choices>
+  <TextArea name="notes" toName="image" placeholder="Ambiguity, secondary symptoms, artefacts, or reasons for exclusion"/>
+</View>
