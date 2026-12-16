@@ -60,7 +60,9 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
         static readonly Regex NameRx = new Regex(@"name", RegexOptions.IgnoreCase);
         static readonly Regex DescRx = new Regex(@"desc", RegexOptions.IgnoreCase);
         static readonly Regex PeopleRx = new Regex(@"empe|employee|staff", RegexOptions.IgnoreCase);
-        internal static readonly Regex OrderedRx = new Regex(@"^[0-9]+\.\s");
+        // values with an order of their own: "1. Low", "2. Medium" - and months written as text, 2026-07 or 2026/07 (15-Dec-2026: they
+        // were sorted by size, 07 05 06). Ordered values keep their order (DashText.NaturalComparer) and draw as columns.
+        internal static readonly Regex OrderedRx = new Regex(@"^[0-9]+\.\s|^(19|20)[0-9]{2}[-/](0[1-9]|1[0-2])$");
         static readonly Regex NumericRx = new Regex(@"^-?[0-9]+(\.[0-9]+)?$");
 
         /// <summary>The program's card for this view.</summary>
@@ -332,8 +334,21 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
                     if (!DescRx.IsMatch(b.Cap) || DescRx.IsMatch(a.Cap)) continue;
                     bool ok;
                     var key = Tuple.Create(a, b);
-                    if (maps.TryGetValue(key, out ok) && ok) { a.Role = "code"; b.CodeOf = a; b.CodeFill = fill[key]; }
+                    // each code has one description (the read above) AND it is really that description's code (15-Dec-2026): the names
+                    // match (DEPT_CODE / DEPT_DESC, ORG_UNIT / ORG_UNIT_DESC), or there are about as many codes as descriptions. Without
+                    // the second test an employee's name passed as the "code" of their department (each person has one department), and
+                    // a blank department showed the person's name ("PT001 Name").
+                    if (maps.TryGetValue(key, out ok) && ok && (SameStem(a.Name, b.Name) || a.Distinct <= b.Distinct + 1 + b.Distinct / 10))
+                    { a.Role = "code"; b.CodeOf = a; b.CodeFill = fill[key]; }
                 }
+        }
+        static readonly Regex CodeEndRx = new Regex(@"_(CODE|CD|ID|NO)$", RegexOptions.IgnoreCase);
+        static readonly Regex DescEndRx = new Regex(@"_(DESC|DESCRIPTION|DESCR|NAME)$", RegexOptions.IgnoreCase);
+        /// <summary>DEPT_CODE and DEPT_DESC, ORG_UNIT and ORG_UNIT_DESC: the same name once the code / description ending is taken off.</summary>
+        internal static bool SameStem(string code, string desc)
+        {
+            string a = CodeEndRx.Replace(code ?? "", ""), b = DescEndRx.Replace(desc ?? "", "");
+            return a.Length > 0 && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         }
 
         // ---------- the number columns worth adding up (one per word: "Balance" over "ETD Balance") ----------

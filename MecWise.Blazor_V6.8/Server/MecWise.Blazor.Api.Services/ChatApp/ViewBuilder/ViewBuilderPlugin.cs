@@ -630,7 +630,14 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                     return "DRAFT REFUSED (fix the plan and call DraftView again):\n- " + oneRowTotal + "\n" + TotalCheck.Fix;
                 }
             }
-            sb.Append("DRAFT OK. ").Append(v.Columns.Count).Append(" columns from ").Append(plan.Tables().Count()).Append(" table(s): ").Append(string.Join(", ", plan.Tables())).Append(". ");
+            // the first rows came back but counting them all took too long (15-Dec-2026): the row count, whether rows repeat and the
+            // zero-rows check below all need the count, so this draft is only partly checked - never "OK"
+            if (!pv.RowCount.HasValue)
+                sb.Append("DRAFT MADE BUT NOT FULLY CHECKED: the first rows came back, but counting all rows took more than 10 seconds, so the program could ")
+                  .Append("NOT check the row count or whether rows repeat. The card under your reply is marked \"Not fully checked\". Tell the user plainly ")
+                  .Append("that the row count and repeats are not checked, so they should check the preview on the map (or in Adhoc Query) before using it. ")
+                  .Append("Never call it ready or verified. ");
+            sb.Append(pv.RowCount.HasValue ? "DRAFT OK. " : "").Append(v.Columns.Count).Append(" columns from ").Append(plan.Tables().Count()).Append(" table(s): ").Append(string.Join(", ", plan.Tables())).Append(". ");
             if (v.IsGrouped)
                 sb.Append("TOTALS VIEW: one row per ").Append(v.GroupColumns.Count == 0 ? "company (a single total)" : string.Join(" + ", v.GroupColumns))
                   .Append("; measures: ").Append(string.Join(", ", v.Columns.Where(c => c.IsMeasure).Select(c => c.Alias + " = " +
@@ -1002,7 +1009,9 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
             sb.Append("<div style=\"color:#555;margin-bottom:6px\">Tables: ").Append(WebUtility.HtmlEncode(string.Join(", ", plan.Tables()))).Append(" &middot; ")
               .Append(v.Columns.Count).Append(" columns &middot; ");
             if (!pv.Ok) sb.Append("<span style=\"color:#9a5b00;font-weight:600\">Not checked</span>: the source took more than 10 seconds to read, so the rows were not counted");
-            else sb.Append("preview ").Append(pv.RowCount.HasValue ? pv.RowCount.Value.ToString("#,##0") + " rows" : "more than 20 rows").Append(" for your company in ").Append(pv.Ms).Append(" ms");
+            else if (!pv.RowCount.HasValue)      // 15-Dec-2026: the first rows came, the count did not
+                sb.Append("<span style=\"color:#9a5b00;font-weight:600\">Not fully checked</span>: more than 20 rows came back, but counting them all took more than 10 seconds, so repeats were not checked");
+            else sb.Append("preview ").Append(pv.RowCount.Value.ToString("#,##0")).Append(" rows for your company in ").Append(pv.Ms).Append(" ms");
             if (pv.RowCount.HasValue && pv.DistinctFirst.HasValue)
                 sb.Append(" (").Append(pv.DistinctFirst.Value.ToString("#,##0")).Append(" distinct ").Append(WebUtility.HtmlEncode(v.FirstColumn)).Append(")");
             if (v.IsGrouped)

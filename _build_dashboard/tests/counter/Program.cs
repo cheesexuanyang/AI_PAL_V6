@@ -487,6 +487,18 @@ class Program
             }
             return 0;
         }
+        if (mode == "charts")   // 15 Dec: the program's charts for one view - titles, then labels and counts in the order drawn
+        {
+            var r = DashboardCounter.Run(Cn, args.Length > 2 ? args[2] : "SDA", new JObject { ["view"] = args[1] }, new List<string>(), new List<long>());
+            Console.WriteLine("ok=" + r["ok"] + " rows=" + r["rowsAll"] + " " + (r["error"] ?? ""));
+            foreach (var ch in (r["charts"] as JArray) ?? new JArray())
+            {
+                IEnumerable<JToken> items = ch["data"] ?? ch["points"] ?? ch["groups"] ?? new JArray();
+                Console.WriteLine("- " + ch["chart"] + " | " + ch["title"] + (ch["ordered"] != null ? " | ordered=" + ch["ordered"] : "") + (ch["hidden"] != null ? " | hidden" : ""));
+                Console.WriteLine("    " + string.Join("  ;  ", items.Select(d => d["label"] + " = " + (d["v"] ?? d["total"]))));
+            }
+            return 0;
+        }
         if (mode == "sweep") return Sweep(args[1], args[2], args.Length > 3 ? args[3] : "SDA", args.Length > 4 ? int.Parse(args[4]) : 10);
         if (mode == "profile")
         {

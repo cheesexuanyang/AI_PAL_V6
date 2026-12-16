@@ -772,12 +772,22 @@
       var why = (st.sensText || '').trim();
       if (!why || !st.sens) return;
       st.plan.sensitiveReason = why;
+      // a rule on a sensitive column waits for the reason too (15-Dec-2026): it goes in now, as it was typed
+      if (st.sens.filter) {
+        var f = st.sens.filter;
+        st.plan.filters.push(f);
+        st.newFilter = { col: '', op: '=', value: '' };
+        st.sens = null; st.sensText = '';
+        changed(true, 'Rule: ' + f.column + ' ' + f.op + (NO_VALUE[f.op] ? '' : ' ' + f.value) + ' (sensitive, with your reason)');
+        return;
+      }
       var k = colCard(st.sens.table, st.sens.column);
       st.plan.columns.push({ table: st.sens.table, column: st.sens.column, caption: k ? k.caption : '' });
       var added = st.sens.column;
       st.sens = null; st.sensText = '';
       changed(true, 'Added ' + added + ' (sensitive, with your reason)');
     }
+    function askReason(s) { st.sens = s; st.sensText = ''; render(); setTimeout(function () { var i = root.querySelector('.vbm-sens input'); if (i) i.focus(); }, 0); }
 
     // ---- join tables by dragging, as in an ERD (7 Dec 2026, the user's asks): grab a join LINE and drop it on another table to
     // join that line's table there instead, or hover a card and drag one of the DOTS on its edges onto another table to join
@@ -1145,10 +1155,12 @@
         style: { flex: '1 1 220px', height: '30px', padding: '0 8px', border: '1px solid #E5C78A', borderRadius: '4px', fontSize: '13px' },
         onInput: function (e) { st.sensText = e.target.value; var b = root.querySelector('.vbm-sens .vbm-allow'); if (b) b.disabled = !e.target.value.trim(); },
         onKeydown: function (e) { if (e.key === 'Enter') allowSensitive(); } });
-      var allow = btn('Include it', allowSensitive, { primary: true, disabled: !st.sensText.trim() });
+      var allow = btn(st.sens.filter ? 'Add the rule' : 'Include it', allowSensitive, { primary: true, disabled: !st.sensText.trim() });
       allow.className = 'vbm-allow';
+      var ask = st.sens.filter ? '). Which rows come back depends on it, so a rule on it needs a reason too. Why does this view need it? The reason is kept with the view.'
+                               : '). Why does this view need it? The reason is kept with the view.';
       return h('div', { class: 'vbm-sens', role: 'dialog', 'aria-label': 'Reason for a sensitive column', style: { position: 'sticky', top: '48px', zIndex: '6', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', margin: '8px 10px 0', padding: '8px 12px', background: AMBER_BG, border: '1px solid #E5C78A', borderRadius: '6px', fontSize: '12.5px' } },
-        h('span', { style: { color: '#6B4F00' } }, h('b', null, st.sens.column), ' is sensitive (' + (st.sens.why || 'personal data') + '). Why does this view need it? The reason is kept with the view.'),
+        h('span', { style: { color: '#6B4F00' } }, h('b', null, st.sens.column), ' is sensitive (' + (st.sens.why || 'personal data') + ask),
         input, allow, btn('Cancel', function () { st.sens = null; render(); }));
     }
 
@@ -1811,7 +1823,10 @@
         btn('Add filter', function () {
           if (!nf.col) return;
           var parts = nf.col.split('|');
-          st.plan.filters.push({ table: parts[0], column: parts[1], op: nf.op, value: NO_VALUE[nf.op] ? '' : nf.value });
+          var rule = { table: parts[0], column: parts[1], op: nf.op, value: NO_VALUE[nf.op] ? '' : nf.value };
+          var sk = colCard(parts[0], parts[1]);
+          if (sk && sk.sens && !st.plan.sensitiveReason) { askReason({ table: parts[0], column: parts[1], why: sk.reason, filter: rule }); return; }   // 15-Dec-2026
+          st.plan.filters.push(rule);
           st.newFilter = { col: '', op: '=', value: '' };
           changed(true, 'Rule: ' + parts[1] + ' ' + nf.op + (NO_VALUE[nf.op] ? '' : ' ' + nf.value));
         })));

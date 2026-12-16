@@ -237,6 +237,8 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
             {
                 var errs = v.Errors.Select(x => x.StartsWith("Sensitive columns need", StringComparison.Ordinal)
                     ? "This SQL brings in a sensitive column (" + string.Join(", ", v.SensitiveColumns) + "). Tick it on the map instead: the map asks for your reason first."
+                    : x.StartsWith(ViewSqlBuilder.SensitiveFilterNeedsReason, StringComparison.Ordinal)      // 15-Dec-2026
+                    ? "This SQL filters on a sensitive column (" + string.Join(", ", v.SensitiveFilters) + "). Add that rule on the Filters tab instead: it asks for your reason first."
                     : x);
                 return new JObject { ["ok"] = false, ["errors"] = new JArray(errs.Cast<object>().ToArray()) };
             }

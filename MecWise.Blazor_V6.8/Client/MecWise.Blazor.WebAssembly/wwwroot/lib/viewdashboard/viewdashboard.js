@@ -57,6 +57,16 @@
   function trunc(s, n) { s = String(s); return s.length > n ? s.slice(0, Math.max(1, n - 1)) + '…' : s; }
   function sum(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
   function niceMax(v) { if (v <= 0) return 1; var e = Math.pow(10, Math.floor(Math.log10(v))), m = v / e; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * e; }
+  // the steps of a value axis (15-Dec-2026): about 4 steps of 1, 2, 2.5 or 5 x 10^n, and whole steps when every value is whole (a count
+  // that goes up to 5 had steps of 1.25, shown rounded as 5, 4, 3, 1, 0 - no 2 - so the points looked higher than they were)
+  function axisSteps(v, whole) {
+    if (!(v > 0)) v = 1;
+    var raw = v / 4, e = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / e;
+    var step = (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 && !(whole && e < 10) ? 2.5 : m <= 5 ? 5 : 10) * e;
+    if (whole) step = Math.max(1, Math.round(step));
+    var n = Math.max(1, Math.ceil(v / step - 1e-9));
+    return { max: step * n, step: step, n: n };
+  }
   function topPath(x, y, w, h) { var r = Math.min(4, w / 2, h); return 'M' + x + ',' + (y + h) + 'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y + 'H' + (x + w - r) + 'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + 'V' + (y + h) + 'Z'; }
   function rampIx(t) { return Math.max(0, Math.min(RAMP.length - 1, Math.round(t * (RAMP.length - 1)))); }
 
@@ -291,16 +301,23 @@
     }
     function drawLine(f, c, s) {
       var pts = c.points, W = f.clientWidth, H = f.clientHeight; if (!W || !H || !pts.length) { f.innerHTML = ''; return; }
-      var L = 40, R = 16, T = 14, B = 26, n = pts.length, max = niceMax(Math.max.apply(null, pts.map(function (p) { return p.v; }).concat([1])));
+      var L = 40, R = 16, T = 14, B = 26, n = pts.length;
+      var whole = c.average === undefined && pts.every(function (p) { return Math.abs(p.v - Math.round(p.v)) < 1e-9; });
+      var ax = axisSteps(Math.max.apply(null, pts.map(function (p) { return p.v; }).concat([1])), whole), max = ax.max;
       var x = function (i) { return L + (W - L - R) * (n === 1 ? 0.5 : i / (n - 1)); }, y = function (v) { return T + (H - T - B) * (1 - v / max); };
       var o = '';
-      for (var t = 0; t <= 4; t++) { var v = max * t / 4, yy = y(v); o += '<line class="' + (t ? 'gl' : 'ax') + '" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy + '" y2="' + yy + '"/><text class="yl" x="' + (L - 6) + '" y="' + (yy + 4) + '" text-anchor="end">' + esc(showc(c, v)) + '</text>'; }
+      for (var t = 0; t <= ax.n; t++) { var v = ax.step * t, yy = y(v); o += '<line class="' + (t ? 'gl' : 'ax') + '" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy + '" y2="' + yy + '"/><text class="yl" x="' + (L - 6) + '" y="' + (yy + 4) + '" text-anchor="end">' + esc(Math.abs(ax.step - Math.round(ax.step)) < 1e-9 ? showc(c, v) : fmt(v)) + '</text>'; }
       var f0 = pts[0].fold && n > 1 ? 1 : 0;
       var path = pts.slice(f0).map(function (p, j) { return (j ? 'L' : 'M') + x(j + f0).toFixed(1) + ',' + y(p.v).toFixed(1); }).join('');
       o += '<path class="ar" d="' + path + 'L' + x(n - 1) + ',' + y(0) + 'L' + x(f0) + ',' + y(0) + 'Z"/><path class="ln" d="' + path + '"/>';
       if (f0) o += '<path class="ln dash" d="M' + x(0).toFixed(1) + ',' + y(pts[0].v).toFixed(1) + 'L' + x(1).toFixed(1) + ',' + y(pts[1].v).toFixed(1) + '"/><circle class="xd" cx="' + x(0).toFixed(1) + '" cy="' + y(pts[0].v).toFixed(1) + '" r="3.5"/>';
       var step = Math.max(1, Math.ceil(n / Math.max(1, Math.floor((W - L - R) / (W < 520 ? 56 : 42)))));
-      pts.forEach(function (p, i) { if (i % step === 0 && !(f0 && i > 0 && i < step && x(i) - x(0) < 46)) o += '<text class="xl" x="' + x(i) + '" y="' + (H - 8) + '" text-anchor="middle">' + esc(p.axis || p.label) + '</text>'; });
+      pts.forEach(function (p, i) {
+        if (!(i % step === 0 && !(f0 && i > 0 && i < step && x(i) - x(0) < 46))) return;
+        // a label that would run past the right edge ends at the edge instead (15-Dec-2026: "Jul 2026" was cut off)
+        var lab = String(p.axis || p.label), half = lab.length * 3.3, atEnd = x(i) + half > W - 2;
+        o += '<text class="xl" x="' + (atEnd ? W - 2 : x(i)) + '" y="' + (H - 8) + '" text-anchor="' + (atEnd ? 'end' : 'middle') + '">' + esc(lab) + '</text>';
+      });
       o += '<circle class="xd" cx="' + x(n - 1) + '" cy="' + y(pts[n - 1].v) + '" r="4"/>';
       if (s) { var si = pts.findIndex(function (p) { return String(p.key) === s.key; }); if (si >= 0) o += '<line class="xh" x1="' + x(si) + '" x2="' + x(si) + '" y1="' + T + '" y2="' + (H - B) + '"/><circle class="xd" cx="' + x(si) + '" cy="' + y(pts[si].v) + '" r="5"/>'; }
       o += '<line class="xh vd-xh" x1="0" x2="0" y1="' + T + '" y2="' + (H - B) + '" visibility="hidden"/><circle class="xd vd-xd" r="4" visibility="hidden"/>';

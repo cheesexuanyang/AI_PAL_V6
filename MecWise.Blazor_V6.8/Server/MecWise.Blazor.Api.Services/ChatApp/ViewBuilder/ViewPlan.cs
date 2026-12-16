@@ -441,6 +441,8 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
     /// every name must be on a card, every column on its object, the company lock added by the program.</summary>
     public static class ViewSqlBuilder
     {
+        /// <summary>The start of the error for a filter on a sensitive column without the user's reason (FromSql words it for Edit SQL).</summary>
+        public const string SensitiveFilterNeedsReason = "Filters on sensitive columns need the user's reason before they go in (\"sensitiveReason\"): ";
         static readonly Regex Ident = new Regex(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
         static readonly HashSet<string> Ops = new HashSet<string> { "=", "<>", "!=", ">", "<", ">=", "<=", "LIKE", "NOT LIKE", "IS NULL", "IS NOT NULL",
                                                                     "IN", "NOT IN", "CURRENT PERIOD", "THIS YEAR", "LAST N DAYS", "NEXT N DAYS" };
@@ -716,6 +718,11 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                 r.Parameters[pn] = f.Value ?? "";
                 wheres.Add(lhs + " " + op + " " + pn);
             }
+            // a filter on a sensitive column needs the reason too, on every path (15-Dec-2026): AI Pal's drafts were already held to it
+            // (DraftView), but a rule added on the map's Filters tab or typed in Edit SQL went through without one. Which rows come back
+            // depends on the column's values (e.g. "salary over 10,000"), so it shows something about every person in the view.
+            if (r.SensitiveFilters.Count > 0 && string.IsNullOrWhiteSpace(plan.SensitiveReason))
+                r.Errors.Add(SensitiveFilterNeedsReason + string.Join(", ", r.SensitiveFilters) + ".");
             if (!r.Ok) return r;
 
             // 5. the company lock: the base table's COMP_CODE, else the first table that has one
