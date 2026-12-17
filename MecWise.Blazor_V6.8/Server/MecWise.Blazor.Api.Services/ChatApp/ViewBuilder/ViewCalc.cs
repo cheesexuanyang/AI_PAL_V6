@@ -167,6 +167,9 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
         /// <summary>The table whose values the current SUM_WHERE adds up ("of"); set by the builder before each calculated column. Its rows
         /// are checked for repeats in the join (7-Dec-2026). A COUNT_WHERE counts the joined rows themselves, like COUNT(*): not checked.</summary>
         public List<string> Summed = new List<string>();
+        /// <summary>What the current BAND or YEAR_MONTH (of a date) groups its rows by (A.EMPE_AGE), else null; set by ViewCalcSql.Build.
+        /// The builder refuses that same value as a plain group column beside it in a totals view (16-Dec-2026).</summary>
+        public string LastInput;
     }
 
     /// <summary>Writes the SQL of a calculated column. Every problem goes to the plan's errors, in words the AI and a person follow.</summary>
@@ -180,6 +183,7 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
             public CatalogColumn Card;  // null for TODAY and calcs
             public string Table;
             public bool Measure;        // an earlier calculated column that is a total (SUM_WHERE, COUNT_WHERE, a SUM_OF of totals)
+            public string Raw;          // what a plain column of the view would read: A.EMPE_AGE, or an earlier calc's expression
         }
 
         static readonly Dictionary<string, int> Weekdays = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
@@ -216,6 +220,9 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                 {
                     if (!DateIn(k.From, "from", name, s, out a) || !DateIn(k.To, "to", name, s, out b)) return false;
                     if (a.Card == null && b.Card == null) return fail("\"from\" and \"to\" cannot both be TODAY.");
+                    // the same column twice is always 0 (16-Dec-2026: an age from BIRTH_DATE to BIRTH_DATE came out 0 for everyone)
+                    if (a.Card != null && b.Card != null && string.Equals(a.Sql, b.Sql, StringComparison.OrdinalIgnoreCase))
+                        return fail("\"from\" and \"to\" are the same column (" + a.Words + "), so the result is always 0. For an age or years of service up to today, set \"to\": \"TODAY\".");
                     string f = a.Sql, t = b.Sql;
                     if (k.ToElseToday)
                     {
@@ -275,6 +282,7 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                     sb.Append(" END");
                     expr = sb.ToString();
                     type = "NVARCHAR";
+                    s.LastInput = a.Raw;
                     words = a.Words + " in bands: " + string.Join(", ", k.Bands.Select(x => x.Label)) + (k.Empty != null ? " (empty: " + k.Empty + ")" : "");
                     return true;
                 }
@@ -296,6 +304,7 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                         if (!DateIn(k.Of, "of", name, s, out a)) return false;
                         if (a.Card == null) return fail("\"of\" is a date column, not TODAY.");
                         expr = "CONVERT(CHAR(7), " + a.Sql + ", 120)";
+                        s.LastInput = a.Raw;
                         words = "year and month of " + a.Words + " (yyyy-MM)";
                     }
                     else
@@ -392,7 +401,7 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                 ViewColumn earlier;
                 if (s.Earlier.TryGetValue(refText, out earlier))
                 {
-                    r = new In { Sql = "(" + earlier.Expr + ")", Type = earlier.CalcType ?? "NVARCHAR", Words = earlier.Alias, Measure = earlier.IsMeasure };
+                    r = new In { Sql = "(" + earlier.Expr + ")", Type = earlier.CalcType ?? "NVARCHAR", Words = earlier.Alias, Measure = earlier.IsMeasure, Raw = earlier.Expr };
                     return true;
                 }
             }
@@ -431,7 +440,7 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
             }
             var card = s.Catalog.Column(table, column);
             if (card == null) { s.Result.Errors.Add("Calculated column " + name + ": " + table + " has no column \"" + column + "\"."); return false; }
-            r = new In { Sql = s.AliasOf(table) + "." + card.Name, Type = card.DataType ?? "", Card = card, Table = table, Words = Plain(card) };
+            r = new In { Sql = s.AliasOf(table) + "." + card.Name, Type = card.DataType ?? "", Card = card, Table = table, Words = Plain(card), Raw = s.AliasOf(table) + "." + card.Name };
             // a value worked out from a sensitive column shows something about it (an age shows the birth date's year): it needs the
             // reason like the column itself. Conditions decide for themselves (Conditions: a flag shows, a total of some rows filters).
             if (record && card.IsSensitive)

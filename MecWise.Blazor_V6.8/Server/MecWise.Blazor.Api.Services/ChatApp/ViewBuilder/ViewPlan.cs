@@ -199,6 +199,8 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
         public string CalcType;
         /// <summary>A calculated column in plain words ("completed years from Birth Date to today"), filled by the builder.</summary>
         public string Describe;
+        /// <summary>A BAND's or a YEAR_MONTH's input (A.EMPE_AGE), filled by the builder: in a totals view it must not be a group of its own.</summary>
+        public string CalcInput;
         public bool IsMeasure { get { return !string.IsNullOrEmpty(Agg); } }
         /// <summary>A filter box for this column in Adhoc Query (8-Dec-2026): the admin's tick on the Columns tab. The builder keeps
         /// it on plain columns and calculated columns that are not totals (a total cannot be filtered with a box).</summary>
@@ -561,6 +563,7 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                     string cexpr, ctype, cwords;
                     bool cmeasure;
                     calcScope.Summed = new List<string>();
+                    calcScope.LastInput = null;
                     if (!ViewCalcSql.Build(c, calcScope, out cexpr, out ctype, out cwords, out cmeasure)) continue;
                     string calias = want.ToUpperInvariant();
                     used.Add(calias);
@@ -570,7 +573,8 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                         Table = "", Column = "", Calc = c.Calc, Alias = calias, Expr = cexpr, CalcType = ctype, Describe = cwords,
                         Caption = string.IsNullOrWhiteSpace(c.Caption) ? calias : c.Caption,
                         Agg = !cmeasure ? "" : c.Calc.Kind == "COUNT_WHERE" ? "COUNT" : "SUM",
-                        Box = c.Box && !cmeasure          // a filter box in Adhoc Query (8-Dec-2026); never on a total
+                        Box = c.Box && !cmeasure,         // a filter box in Adhoc Query (8-Dec-2026); never on a total
+                        CalcInput = calcScope.LastInput
                     };
                     r.Columns.Add(cc);
                     selects.Add(cexpr + " AS " + calias);
@@ -674,6 +678,13 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                 if (!Ops.Contains(op)) { r.Errors.Add("Filter on " + card.Name + ": operator \"" + f.Op + "\" is not allowed (use = <> > < >= <= LIKE, IN, NOT IN, IS NULL, IS NOT NULL, CURRENT PERIOD, THIS YEAR, LAST N DAYS, NEXT N DAYS)."); continue; }
                 string lhs = aliasOf(table) + "." + card.Name;
                 if (op == "IS NULL" || op == "IS NOT NULL") { wheres.Add(lhs + " " + op); continue; }
+                // LIKE reads a date as text ('Jan  1 2022 12:00AM'), so a pattern such as '2022%' matches nothing (16-Dec-2026)
+                if ((op == "LIKE" || op == "NOT LIKE") && IsDate(card.DataType))
+                {
+                    r.Errors.Add("Filter " + op + " on " + card.Name + ": it is a date, and LIKE reads a date as text ('Jan  1 2022 12:00AM'), so the pattern matches nothing. " +
+                                 "Filter the date with >= and < (a year: >= '2022-01-01' and < '2023-01-01'), or LAST N DAYS / NEXT N DAYS / THIS YEAR.");
+                    continue;
+                }
                 // date rules the view works out itself, so "current year" never needs a fixed value. Each checks the column's
                 // type: YEAR() of a number column silently reads it as days since 1900 (YEAR(2026) = 1905) and returns nothing.
                 if (op == "CURRENT PERIOD")
@@ -745,6 +756,19 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
             string groupBy = "";
             if (r.IsGrouped)
             {
+                // a raw value beside its own band or month (16-Dec-2026: EMPE_AGE beside AGE_BAND gave 649 rows, one per age, not ~70 per
+                // band): every single value becomes a group of its own, so the totals are per value and the band does nothing
+                foreach (var bc in r.Columns.Where(c => c.Calc != null && !c.IsMeasure && !string.IsNullOrEmpty(c.CalcInput)))
+                {
+                    var raw = r.Columns.FirstOrDefault(c => !c.IsMeasure && !ReferenceEquals(c, bc) && string.IsNullOrEmpty(c.Part)
+                                                         && string.Equals(c.Expr, bc.CalcInput, StringComparison.OrdinalIgnoreCase));
+                    if (raw == null) continue;
+                    string per = bc.Calc.Kind == "BAND" ? "band" : "month";
+                    r.Errors.Add(raw.Alias + " is grouped beside " + bc.Alias + ", the " + per + " made from it: every single " + raw.Alias +
+                                 " value becomes its own group, so the totals come out per value, not per " + per + ". In a totals view by " + per +
+                                 ", leave " + raw.Alias + " out.");
+                }
+                if (!r.Ok) return r;
                 var groups = new List<string>();
                 if (compAdded) groups.Add(compAlias + ".COMP_CODE");
                 foreach (var c in r.Columns.Where(c => !c.IsMeasure))
@@ -1517,6 +1541,232 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
             "per-row ones (a line or serial number, the amount itself, a flag or band worked out from the row's amount). (b) A LIST of rows: take the total out. " +
             "(c) A list of rows WITH a total of several rows beside each (every line with its payment's total) cannot be made in one view: draft the list, and name the total " +
             "under \"Not possible in View Builder\". If the source really is one row per group and the user asked for exactly that total, call DraftView again with the plan unchanged.";
+    }
+
+    /// <summary>
+    /// THIS YEAR is the CURRENT year, whatever its value says (16-Dec-2026, the real-reports test: 6 of 25 asks for 2023, 2024 or 2025
+    /// came back as this year's data - THIS YEAR with value "2024", or with no value while the request named the year). A THIS YEAR
+    /// filter is changed in the plan itself into the year meant: its own value when that is another year; else, when its value is
+    /// empty, the one year the user's newest message with a year in it names ("in 2024", "last year"), unless that message also says
+    /// "this year". The plan the map gets is the changed one, so the map, the card and the SQL agree.
+    /// </summary>
+    public static class ViewYears
+    {
+        // a year standing alone: not part of a longer number (2,024 / 12024 / 2024.5) nor an amount ($2024)
+        static readonly Regex YearIn = new Regex(@"(?<!\d|\d[.,]|\$)(19\d\d|20\d\d)(?!\d|[.,]\d)", RegexOptions.Compiled);
+        static readonly Regex OneYear = new Regex(@"^\s*(19\d\d|20\d\d)\s*$", RegexOptions.Compiled);
+        /// <summary>A year or a year and month as a date filter's value: 2023, 2023%, %2023%, 2025-03, 2025/03%.</summary>
+        static readonly Regex YearMonthValue = new Regex(@"^\s*'?%?(19\d\d|20\d\d)(?:[-/](\d{1,2}))?%?'?\s*$", RegexOptions.Compiled);
+        static readonly Regex ThisYearWords = new Regex(@"\b(this|current|present)\s+(calendar\s+|financial\s+|fiscal\s+)?year\b|\bytd\b|\byear[\s-]+to[\s-]+date\b",
+                                                        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        static readonly Regex LastYearWords = new Regex(@"\b(last|previous|past)\s+year\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        /// <summary>The years the user's newest message that names any asks for (oldest years first), or empty: newest message first;
+        /// a message that says "this year" ends the search with nothing. Years far from now (an amount of 2000) do not count.</summary>
+        public static List<int> Asked(IList<string> userMessages, int currentYear)
+        {
+            var years = new List<int>();
+            if (userMessages == null) return years;
+            for (int i = userMessages.Count - 1; i >= 0; i--)
+            {
+                string m = userMessages[i] ?? "";
+                if (ThisYearWords.IsMatch(m)) return years;
+                foreach (Match x in YearIn.Matches(m))
+                {
+                    int y = int.Parse(x.Groups[1].Value);
+                    if (y >= currentYear - 15 && y <= currentYear + 1 && !years.Contains(y)) years.Add(y);
+                }
+                if (LastYearWords.IsMatch(m) && !years.Contains(currentYear - 1)) years.Add(currentYear - 1);
+                if (years.Count > 0) { years.Sort(); return years; }
+            }
+            return years;
+        }
+
+        /// <summary>Changes the plan's THIS YEAR filters that mean another year; returns what was changed, in words for the agent
+        /// (empty when nothing). A date column becomes ">= 'Y-01-01'" and "< 'Y+1-01-01'", a year kept as a number or text "= Y".
+        /// advice: a THIS YEAR left alone although the request names several other years (not changed: which one is not clear).</summary>
+        public static List<string> Fix(ViewPlan plan, ViewCatalog catalog, IList<string> userMessages, int currentYear, out List<string> advice)
+        {
+            var notes = new List<string>();
+            advice = new List<string>();
+            if (plan == null) return notes;
+            List<int> asked = null;
+            for (int i = 0; i < plan.Filters.Count; i++)
+            {
+                var f = plan.Filters[i];
+                string fop = (f.Op ?? "").Trim().ToUpperInvariant();
+                // a date "= '2023'" or "LIKE '2022%'" (16-Dec-2026, the re-run: 0 rows each): = matches midnight of 1 January only, and LIKE
+                // reads the date as text ('Jan  1 2022 12:00AM'), so it matches nothing. The year (or month) meant becomes a range.
+                if (fop == "=" || fop == "LIKE")
+                {
+                    var ym = YearMonthValue.Match(f.Value ?? "");
+                    if (!ym.Success) continue;
+                    var dc = catalog.Column(f.Table, f.Column);
+                    if (dc == null || !ViewSqlBuilder.IsDate(dc.DataType)) continue;
+                    int y = int.Parse(ym.Groups[1].Value), mth = ym.Groups[2].Success ? int.Parse(ym.Groups[2].Value) : 0;
+                    if (mth > 12) continue;
+                    var start = new DateTime(y, mth == 0 ? 1 : mth, 1);
+                    var end = mth == 0 ? start.AddYears(1) : start.AddMonths(1);
+                    // 'yyyy-01-01' reads the same in every date format; a month goes as 'yyyyMMdd', which SQL Server never reads another way
+                    Func<DateTime, string> lit = d => d.Month == 1 && d.Day == 1 ? d.ToString("yyyy-MM-dd") : d.ToString("yyyyMMdd");
+                    string was = f.Column + " " + fop + " '" + f.Value.Trim() + "'";
+                    f.Op = ">=";
+                    f.Value = lit(start);
+                    plan.Filters.Insert(i + 1, new ViewFilter { Table = f.Table, Column = f.Column, Op = "<", Value = lit(end) });
+                    i++;
+                    notes.Add(was + " on a date " + (fop == "LIKE" ? "matches nothing (LIKE reads the date as text)" : "matches midnight of " + start.ToString("d MMM yyyy") + " only") +
+                              " - changed to the whole of " + (mth == 0 ? y.ToString() : start.ToString("MMM yyyy")) + " (" + f.Column + " >= '" + lit(start) + "' and < '" + lit(end) + "')");
+                    continue;
+                }
+                if (fop != "THIS YEAR") continue;
+                int year;
+                string why;
+                var own = OneYear.Match(f.Value ?? "");
+                if (own.Success)
+                {
+                    year = int.Parse(own.Groups[1].Value);
+                    if (year == currentYear) continue;
+                    why = "its value is " + year;
+                }
+                else if (string.IsNullOrWhiteSpace(f.Value))
+                {
+                    if (asked == null) asked = Asked(userMessages, currentYear);
+                    if (asked.Count == 0 || asked.Contains(currentYear)) continue;
+                    if (asked.Count > 1)
+                    {
+                        advice.Add("THIS YEAR on " + f.Column + " means " + currentYear + " only, but the request names " + string.Join(" and ", asked) +
+                                  ": if the user meant those years, filter the date with >= and < (e.g. >= '" + asked[0] + "-01-01' and < '" + (asked[asked.Count - 1] + 1) +
+                                  "-01-01') instead, and DraftView again.");
+                        continue;
+                    }
+                    year = asked[0];
+                    why = "the request asks for " + year;
+                }
+                else continue;
+                var card = catalog.Column(f.Table, f.Column);
+                if (card == null) continue;                          // the builder reports it
+                string col = f.Column;
+                if (ViewSqlBuilder.IsDate(card.DataType))
+                {
+                    // 'yyyy-01-01' reads the same in every date format (the day and month are both 01)
+                    f.Op = ">=";
+                    f.Value = year + "-01-01";
+                    plan.Filters.Insert(i + 1, new ViewFilter { Table = f.Table, Column = f.Column, Op = "<", Value = (year + 1) + "-01-01" });
+                    i++;
+                    notes.Add(col + ": THIS YEAR means " + currentYear + ", but " + why + " - changed to the whole of " + year + " (" + col + " >= '" + year + "-01-01' and < '" + (year + 1) + "-01-01')");
+                }
+                else if (ViewSqlBuilder.IsNumber(card.DataType) || ViewSqlBuilder.IsText(card.DataType))
+                {
+                    f.Op = "=";
+                    f.Value = year.ToString();
+                    notes.Add(col + ": THIS YEAR means " + currentYear + ", but " + why + " - changed to " + col + " = " + year);
+                }
+            }
+            return notes;
+        }
+    }
+
+    /// <summary>
+    /// A filter value that is not in the data (16-Dec-2026, the real-reports test: APRV_STS = '0' where the column holds 'NEW', a
+    /// nationality &lt;&gt; 'SINGAPOREAN' where it holds codes). Checked on the filter's own source for the user's company, for = &lt;&gt; IN
+    /// NOT IN on plain text and number columns; sensitive columns, dates and slow sources are left alone. A value found nowhere there
+    /// keeps no row (= / IN) or removes none (&lt;&gt; / NOT IN). The column's values are shown only when it holds a few (a code or a status).
+    /// </summary>
+    public static class ValueCheck
+    {
+        public const int MaxShown = 30;
+
+        public sealed class Miss
+        {
+            public string Table, Column, Op;
+            /// <summary>The plan's values that match no row.</summary>
+            public List<string> Values = new List<string>();
+            /// <summary>The column's values with their rows, commonest first ("NEW (120)"); empty when it holds many (names, numbers).</summary>
+            public List<string> Found = new List<string>();
+            public bool Many, Empty;
+
+            public string Words()
+            {
+                bool removes = Op == "<>" || Op == "NOT IN";
+                return Table + "." + Column + " " + Op + " " + string.Join(", ", Values.Select(x => "'" + x + "'")) + ": " +
+                       (Values.Count == 1 ? "this value matches" : "these values match") + " no row of " + Table + " for the user's company, so the filter " +
+                       (removes ? "removes nothing" : "keeps nothing") + ". " +
+                       (Empty ? "The column is empty for this company." :
+                        Many ? "The column holds many different values (more than " + MaxShown + "), so they are not listed." :
+                        "The values it holds (rows): " + string.Join(", ", Found) + ".");
+            }
+        }
+
+        public static List<Miss> Run(string connectionString, ViewPlan plan, ViewCatalog catalog, string compCode, int timeoutSeconds)
+        {
+            var misses = new List<Miss>();
+            if (plan == null) return misses;
+            foreach (var f in plan.Filters)
+            {
+                string op = (f.Op ?? "=").Trim().ToUpperInvariant();
+                if (op == "!=") op = "<>";
+                if (op != "=" && op != "<>" && op != "IN" && op != "NOT IN") continue;
+                try
+                {
+                    var obj = catalog.Get(f.Table);
+                    var card = obj == null ? null : catalog.Column(obj.Name, f.Column);
+                    if (card == null || card.IsSensitive) continue;
+                    if (!ViewSqlBuilder.IsText(card.DataType) && !ViewSqlBuilder.IsNumber(card.DataType)) continue;
+                    var fact = catalog.Fact(obj.Name);
+                    if (fact != null && fact.Status == "slow") continue;
+                    var vals = op == "IN" || op == "NOT IN"
+                        ? (f.Value ?? "").Split(',').Select(x => x.Trim().Trim('\'', '"')).Where(x => x.Length > 0).Distinct().Take(50).ToList()
+                        : new List<string> { f.Value ?? "" };
+                    if (vals.Count == 0) continue;
+                    bool comp = catalog.Column(obj.Name, "COMP_CODE") != null;
+                    string src = "dbo.[" + obj.Name + "] t", colSql = "t.[" + card.Name + "]";
+                    var miss = new Miss { Table = obj.Name, Column = card.Name, Op = op };
+                    using (var cn = new SqlConnection(connectionString))
+                    {
+                        cn.Open();
+                        var names = vals.Select((x, n) => "@V" + n).ToList();
+                        using (var cmd = new SqlCommand("SELECT v.V FROM (VALUES " + string.Join(", ", names.Select(n => "(" + n + ")")) + ") v(V) " +
+                                                        "WHERE NOT EXISTS (SELECT 1 FROM " + src + " WHERE " + (comp ? "t.COMP_CODE = @C AND " : "") + colSql + " = v.V) " +
+                                                        "OPTION (RECOMPILE)", cn))
+                        {
+                            cmd.CommandTimeout = timeoutSeconds;
+                            if (comp) cmd.Parameters.Add("@C", SqlDbType.NVarChar, 10).Value = compCode ?? "";
+                            for (int n = 0; n < vals.Count; n++) cmd.Parameters.Add(names[n], SqlDbType.NVarChar, 400).Value = vals[n];
+                            using (var rd = cmd.ExecuteReader())
+                                while (rd.Read()) miss.Values.Add(rd.IsDBNull(0) ? "" : rd.GetString(0));
+                        }
+                        if (miss.Values.Count == 0) continue;
+                        using (var cmd = new SqlCommand("SELECT TOP " + (MaxShown + 1) + " CAST(" + colSql + " AS NVARCHAR(100)), COUNT_BIG(*) FROM " + src +
+                                                        " WHERE " + (comp ? "t.COMP_CODE = @C AND " : "") + colSql + " IS NOT NULL GROUP BY " + colSql +
+                                                        " ORDER BY COUNT_BIG(*) DESC OPTION (RECOMPILE)", cn))
+                        {
+                            cmd.CommandTimeout = timeoutSeconds;
+                            if (comp) cmd.Parameters.Add("@C", SqlDbType.NVarChar, 10).Value = compCode ?? "";
+                            var all = new List<string>();
+                            using (var rd = cmd.ExecuteReader())
+                                while (rd.Read())
+                                {
+                                    string val = rd.IsDBNull(0) ? "" : rd.GetString(0);
+                                    if (val.Length > 40) val = val.Substring(0, 40) + "...";
+                                    all.Add("'" + val + "' (" + rd.GetInt64(1).ToString("#,##0") + ")");
+                                }
+                            miss.Empty = all.Count == 0;
+                            miss.Many = all.Count > MaxShown;
+                            if (!miss.Many) miss.Found = all.Take(12).ToList();
+                        }
+                    }
+                    misses.Add(miss);
+                }
+                catch (Exception) { /* a value of the wrong type for a number column, a timeout: not judged */ }
+            }
+            return misses;
+        }
+
+        /// <summary>What to do, for the agent.</summary>
+        public const string Fix =
+            "Use the value that means what the user asked: the code or status from the values listed (CodeList or ListCodes say what a code means), " +
+            "or the column that holds what the user named. If the user typed this exact value, keep it, call DraftView again with the plan unchanged, " +
+            "and say plainly that the company has no data with that value.";
     }
 
     /// <summary>

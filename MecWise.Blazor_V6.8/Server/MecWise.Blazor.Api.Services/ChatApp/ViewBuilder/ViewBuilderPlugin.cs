@@ -88,6 +88,7 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
         public string LastRepeatCheckError;
         private int _draftsThisTurn;
         private int _oneRowTotalSentBack;    // a total of one row each was sent back this turn (once only)
+        private int _valueSentBack;          // a filter value not in the data was sent back this turn (once only)
 
         public ViewBuilderPlugin(ViewBuilderContext ctx)
         {
@@ -548,6 +549,11 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
             // and the card show what the SQL does
             var docAdded = DocKey.CompletePlan(plan, _catalog);
             if (docAdded.Count > 0) Log("DraftView completed the document number: " + string.Join(" | ", docAdded));
+            // THIS YEAR used for another year (16-Dec-2026, ViewYears): changed in the plan itself into the year meant
+            List<string> yearAdvice = new List<string>(), yearFixed = new List<string>();
+            try { yearFixed = ViewYears.Fix(plan, _catalog, _ctx.UserMessages, DateTime.Now.Year, out yearAdvice); }
+            catch (Exception ex) { Log("DraftView year check failed: " + ex.Message); }
+            if (yearFixed.Count > 0) Log("DraftView changed the year: " + string.Join(" | ", yearFixed));
             ViewSql v;
             try { v = ViewSqlBuilder.Build(plan, _catalog); }
             catch (Exception ex) { return "DRAFT FAILED: " + ex.Message; }
@@ -629,6 +635,14 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                     Log("DraftView sent back: a total of one row each - " + oneRowTotal);
                     return "DRAFT REFUSED (fix the plan and call DraftView again):\n- " + oneRowTotal + "\n" + TotalCheck.Fix;
                 }
+            }
+            // a filter value that is not in the data (16-Dec-2026, ValueCheck): sent back ONCE per turn, like a total that is not a total
+            var valueMisses = ValueCheck.Run(_ctx.ConnectionString, plan, _catalog, _ctx.CompCode, 5);
+            if (valueMisses.Count > 0 && _valueSentBack++ == 0)
+            {
+                Log("DraftView sent back: value not in the data - " + string.Join(" | ", valueMisses.Select(x => x.Table + "." + x.Column + " " + string.Join(",", x.Values))));
+                return "DRAFT REFUSED (check the filter value and call DraftView again):\n- VALUE NOT IN THE DATA: " +
+                       string.Join("\n- VALUE NOT IN THE DATA: ", valueMisses.Select(x => x.Words())) + "\n" + ValueCheck.Fix;
             }
             // the first rows came back but counting them all took too long (15-Dec-2026): the row count, whether rows repeat and the
             // zero-rows check below all need the count, so this draft is only partly checked - never "OK"
@@ -723,6 +737,14 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
             if (oneRowTotal != null)
                 sb.Append("A TOTAL OF ONE ROW EACH (kept after the program sent it back once): ").Append(oneRowTotal)
                   .Append(" Tell the user in one plain sentence that this total equals the row's own value here, and why you kept it. ");
+            foreach (var x in valueMisses)
+                sb.Append("VALUE NOT IN THE DATA (kept after the program sent it back once): ").Append(x.Words())
+                  .Append(" Tell the user in one plain sentence that there is no data with that value. ");
+            if (yearFixed.Count > 0)
+                sb.Append("THE PROGRAM CHANGED A YEAR FILTER: ").Append(string.Join("; ", yearFixed))
+                  .Append(". Describe the draft with that year. A year on a DATE column is a range (>= 'Y-01-01' and < 'Y+1-01-01'): never THIS YEAR (it always means ")
+                  .Append(DateTime.Now.Year).Append("), = 'Y' or LIKE 'Y%'. ");
+            foreach (string a in yearAdvice) sb.Append(a).Append(" ");
             sb.Append("\nThe SQL card (the full SELECT and the preview summary) is shown to the user under your reply by the program: do NOT paste the SQL yourself. ");
             sb.Append("Tell the user in plain words what the view gives (one row per what, which tables, which columns, any filter), mention sensitive columns and notes, and ask whether to change anything.");
             var keptMine = _ctx.OnMapScreen ? _ctx.MapChanges.Except(ViewMapStore.Undone(_ctx.MapChanges, plan)).Select(c => c.Text).ToList() : new List<string>();
