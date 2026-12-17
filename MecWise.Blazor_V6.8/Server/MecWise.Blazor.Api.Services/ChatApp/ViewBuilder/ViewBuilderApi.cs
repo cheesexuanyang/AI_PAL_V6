@@ -36,11 +36,15 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
             var c = cat.Get(name);
             if (c == null) return new JObject { ["ok"] = false, ["error"] = "\"" + name + "\" is not in the catalogue." };
             var cols = new JArray();
+            bool isView = string.Equals(c.Type, "VIEW", StringComparison.OrdinalIgnoreCase);
             foreach (var k in cat.Columns(c.Name))
                 cols.Add(new JObject
                 {
-                    ["name"] = k.Name, ["caption"] = k.Caption, ["type"] = k.DataType, ["maxLen"] = k.MaxLen, ["key"] = k.IsKey,
-                    ["sens"] = k.IsSensitive, ["reason"] = k.SensitiveReason
+                    // for the map (17-Dec-2026): a view's "key" is its ROW ID (the fields that pick out one row; the catalogue's IsKey
+                    // of a view is only "named like a key somewhere", the AI's list) and "link" the key of another table it shows
+                    // whole; the map marks the ROW ID and keeps both on top of the card
+                    ["name"] = k.Name, ["caption"] = k.Caption, ["type"] = k.DataType, ["maxLen"] = k.MaxLen, ["key"] = isView ? k.IsRowId : k.IsKey,
+                    ["link"] = isView && k.IsLink, ["sens"] = k.IsSensitive, ["reason"] = k.SensitiveReason
                 });
             var hints = new JArray();
             foreach (var h in cat.Hints(c.Name, 40))
@@ -56,7 +60,8 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
             {
                 ["ok"] = true, ["name"] = c.Name, ["type"] = c.Type, ["caption"] = c.Caption, ["rows"] = c.Rows.HasValue ? (JToken)c.Rows.Value : JValue.CreateNull(),
                 ["hasComp"] = c.HasCompCode, ["secure"] = c.IsSecure, ["history"] = c.IsHistory, ["stale"] = c.IsStale, ["age"] = c.AgeText,
-                ["purpose"] = c.Purpose, ["grain"] = c.Grain, ["scope"] = c.Scope, ["kind"] = c.KindInName, ["trap"] = c.IsTrap, ["columns"] = cols, ["hints"] = hints
+                ["purpose"] = c.Purpose, ["grain"] = c.Grain, ["scope"] = c.Scope, ["kind"] = c.KindInName, ["trap"] = c.IsTrap,
+                ["rowIdFrom"] = c.RowIdFrom == null ? JValue.CreateNull() : (JToken)c.RowIdFrom, ["columns"] = cols, ["hints"] = hints
             };
         }
 

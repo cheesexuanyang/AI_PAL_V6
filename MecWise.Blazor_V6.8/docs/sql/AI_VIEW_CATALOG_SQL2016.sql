@@ -19,7 +19,8 @@
    hold NAMES, plain-word captions and counts only, never data.
 
      AI_VIEW_CATALOG          one row per dbo table / view
-     AI_VIEW_CATALOG_COL      one row per column (caption, type, key, sensitive)
+     AI_VIEW_CATALOG_COL      one row per column (caption, type, key, sensitive;
+                              a view's ROW ID and link fields for the map)
      AI_VIEW_WORD             the search words of each object (name tokens and
                               caption words), used by CF_AI_VIEW_SEARCH
      AI_VIEW_JOIN_HINT        which column links which objects:
@@ -80,6 +81,11 @@ GO
 IF COL_LENGTH('dbo.AI_VIEW_CATALOG', 'LAST_CHANGE') IS NULL
     ALTER TABLE dbo.AI_VIEW_CATALOG ADD LAST_CHANGE DATETIME NULL;
 GO
+/* a view's ROW ID table (17 Dec 2026): the table it is named after whose whole key it shows; its IS_ROW_ID columns are that
+   key. NULL for a table and for a view without one (see the rebuild) */
+IF COL_LENGTH('dbo.AI_VIEW_CATALOG', 'ROW_ID_FROM') IS NULL
+    ALTER TABLE dbo.AI_VIEW_CATALOG ADD ROW_ID_FROM NVARCHAR(128) NULL;
+GO
 
 IF OBJECT_ID('dbo.AI_VIEW_CATALOG_COL') IS NULL
 CREATE TABLE dbo.AI_VIEW_CATALOG_COL (
@@ -94,6 +100,15 @@ CREATE TABLE dbo.AI_VIEW_CATALOG_COL (
     SENS_REASON   NVARCHAR(60)  NULL,
     CONSTRAINT PK_AI_VIEW_CATALOG_COL PRIMARY KEY (OBJ_NAME, COL_NAME)
 );
+GO
+/* for the View Builder's map (17 Dec 2026), views only: IS_ROW_ID = one of the fields that together pick out one row of the
+   view (its ROW ID); IS_LINK = the key of another table the view shows whole (EMPE_ID of EMPE_PROFILE). IS_KEY is unchanged:
+   the AI's list of key columns */
+IF COL_LENGTH('dbo.AI_VIEW_CATALOG_COL', 'IS_ROW_ID') IS NULL
+    ALTER TABLE dbo.AI_VIEW_CATALOG_COL ADD IS_ROW_ID BIT NOT NULL CONSTRAINT DF_AI_VIEW_CATALOG_COL_IS_ROW_ID DEFAULT 0;
+GO
+IF COL_LENGTH('dbo.AI_VIEW_CATALOG_COL', 'IS_LINK') IS NULL
+    ALTER TABLE dbo.AI_VIEW_CATALOG_COL ADD IS_LINK BIT NOT NULL CONSTRAINT DF_AI_VIEW_CATALOG_COL_IS_LINK DEFAULT 0;
 GO
 
 IF OBJECT_ID('dbo.AI_VIEW_WORD') IS NULL
@@ -526,7 +541,9 @@ BEGIN
            CASE WHEN t.name IN ('nvarchar', 'nchar') AND c.max_length > 0 THEN c.max_length / 2
                 WHEN t.name IN ('varchar', 'char', 'nvarchar', 'nchar', 'varbinary', 'binary') THEN c.max_length
                 ELSE NULL END AS MAX_LEN,
-           CAST(0 AS BIT) AS IS_KEY
+           CAST(0 AS BIT) AS IS_KEY,
+           CAST(0 AS BIT) AS IS_ROW_ID,
+           CAST(0 AS BIT) AS IS_LINK
     INTO #col
     FROM #obj ob
     JOIN sys.columns c ON c.object_id = ob.object_id
@@ -599,13 +616,51 @@ BEGIN
     CLOSE lc;
     DEALLOCATE lc;
 
-    /* a view column is a key when a base table has it as a key column */
+    /* a view column is a key when a base table has it as a key column (the AI's "Key columns" list; the map shows a view's ROW ID
+       and link fields instead, below) */
     UPDATE co SET IS_KEY = 1
     FROM #col co
     WHERE co.OBJ_TYPE = N'VIEW'
       AND EXISTS (SELECT 1 FROM #dep dp
                   JOIN #col bc ON bc.object_id = dp.BASE_ID AND bc.IS_KEY = 1 AND bc.COL_NAME = co.COL_NAME
                   WHERE dp.VIEW_ID = co.object_id);
+
+    /* a view has no key of its own. Its ROW ID (17 Dec 2026, the user's picks, for the View Builder's map) = the key of the table
+       the view is named after (the table's name is inside the view's name: SV_CLM_PYMT_DETL -> CLM_PYMT_DETL) when the view
+       shows that WHOLE key by name; of several such tables the one with the most key columns, then the longest name. Together
+       those fields pick out one row. No such table = no ROW ID: counted on 114 views with rows, "the most detailed table whose
+       whole key it shows" was wrong on 29 (a pending-leave view got EMPE_ID: 537 rows for 93 people), the named table on 6 of 73.
+       Its link fields = the keys of the other base tables it shows whole (EMPE_ID of EMPE_PROFILE), not COMP_CODE */
+    CREATE INDEX IX_col_oid ON #col (object_id, COL_NAME) INCLUDE (IS_KEY);
+    SELECT dp.VIEW_ID, dp.BASE_ID, COUNT(*) AS KEY_COLS
+    INTO #fit
+    FROM #dep dp
+    JOIN #col bk ON bk.object_id = dp.BASE_ID AND bk.IS_KEY = 1
+    LEFT JOIN #col vc ON vc.object_id = dp.VIEW_ID AND vc.COL_NAME = bk.COL_NAME
+    GROUP BY dp.VIEW_ID, dp.BASE_ID
+    HAVING COUNT(vc.COL_NAME) = COUNT(*);                  -- every key column shown
+
+    SELECT VIEW_ID, BASE_ID
+    INTO #rowid
+    FROM (SELECT f.VIEW_ID, f.BASE_ID,
+                 ROW_NUMBER() OVER (PARTITION BY f.VIEW_ID ORDER BY f.KEY_COLS DESC, LEN(bo.OBJ_NAME) DESC, bo.OBJ_NAME) AS RN
+          FROM #fit f
+          JOIN #obj vo ON vo.object_id = f.VIEW_ID
+          JOIN #obj bo ON bo.object_id = f.BASE_ID
+          WHERE CHARINDEX(bo.OBJ_NAME, vo.OBJ_NAME) > 0) x
+    WHERE RN = 1;
+
+    UPDATE co SET IS_ROW_ID = 1
+    FROM #col co
+    JOIN #rowid r ON r.VIEW_ID = co.object_id
+    WHERE EXISTS (SELECT 1 FROM #col bk WHERE bk.object_id = r.BASE_ID AND bk.IS_KEY = 1 AND bk.COL_NAME = co.COL_NAME);
+
+    UPDATE co SET IS_LINK = 1
+    FROM #col co
+    WHERE co.OBJ_TYPE = N'VIEW' AND co.IS_ROW_ID = 0 AND co.COL_NAME <> N'COMP_CODE'
+      AND EXISTS (SELECT 1 FROM #fit f
+                  JOIN #col bk ON bk.object_id = f.BASE_ID AND bk.IS_KEY = 1 AND bk.COL_NAME = co.COL_NAME
+                  WHERE f.VIEW_ID = co.object_id);
 
     /* ---- every name cut into its tokens, in order (portable, no STRING_SPLIT ordinal) ---- */
     ;WITH names AS (
@@ -704,7 +759,7 @@ BEGIN
     DELETE FROM dbo.AI_VIEW_CATALOG_COL;
     DELETE FROM dbo.AI_VIEW_CATALOG;
 
-    INSERT INTO dbo.AI_VIEW_CATALOG_COL (OBJ_NAME, COL_NAME, COL_NO, CAPTION, DATA_TYPE, MAX_LEN, IS_KEY, IS_SENSITIVE, SENS_REASON)
+    INSERT INTO dbo.AI_VIEW_CATALOG_COL (OBJ_NAME, COL_NAME, COL_NO, CAPTION, DATA_TYPE, MAX_LEN, IS_KEY, IS_ROW_ID, IS_LINK, IS_SENSITIVE, SENS_REASON)
     SELECT co.OBJ_NAME, co.COL_NAME, co.COL_NO,
            COALESCE(d1.FIELD_DESC,
                     (SELECT TOP 1 d2.FIELD_DESC
@@ -713,14 +768,14 @@ BEGIN
                      JOIN #dict d2 ON d2.TBL_NAME = bo.OBJ_NAME AND d2.FIELD_NAME = co.COL_NAME
                      WHERE dp.VIEW_ID = co.object_id),
                     LEFT(cp.CAP, 300)),
-           co.DATA_TYPE, co.MAX_LEN, co.IS_KEY,
+           co.DATA_TYPE, co.MAX_LEN, co.IS_KEY, co.IS_ROW_ID, co.IS_LINK,
            CASE WHEN s.COL_NAME IS NULL THEN 0 ELSE 1 END, s.REASON
     FROM #col co
     LEFT JOIN #dict d1 ON d1.TBL_NAME = co.OBJ_NAME AND d1.FIELD_NAME = co.COL_NAME
     LEFT JOIN #cap cp ON cp.KIND = N'C' AND cp.OWNER_OBJ = co.OBJ_NAME AND cp.COL_NAME = co.COL_NAME
     LEFT JOIN #sens s ON s.OBJ_NAME = co.OBJ_NAME AND s.COL_NAME = co.COL_NAME;
 
-    INSERT INTO dbo.AI_VIEW_CATALOG (OBJ_NAME, OBJ_TYPE, CAPTION, MDULE_IDS, ROW_CNT, COL_CNT, HAS_COMP_CODE, SENS_CNT, IS_SECURE, IS_HISTORY, REF_CNT, LAST_CHANGE, BUILT_ON)
+    INSERT INTO dbo.AI_VIEW_CATALOG (OBJ_NAME, OBJ_TYPE, CAPTION, MDULE_IDS, ROW_CNT, COL_CNT, HAS_COMP_CODE, SENS_CNT, IS_SECURE, IS_HISTORY, REF_CNT, LAST_CHANGE, ROW_ID_FROM, BUILT_ON)
     SELECT ob.OBJ_NAME, ob.OBJ_TYPE,
            COALESCE((SELECT TOP 1 LEFT(LTRIM(RTRIM(t.TBL_DESC)), 300)
                      FROM dbo.DDM_TBL t
@@ -754,6 +809,7 @@ BEGIN
                 THEN (SELECT l.LAST_CHANGE FROM #last l WHERE l.object_id = ob.object_id)
                 ELSE (SELECT MAX(l.LAST_CHANGE) FROM #dep dp JOIN #last l ON l.object_id = dp.BASE_ID WHERE dp.VIEW_ID = ob.object_id)
            END,
+           (SELECT bo.OBJ_NAME FROM #rowid r JOIN #obj bo ON bo.object_id = r.BASE_ID WHERE r.VIEW_ID = ob.object_id),
            @now
     FROM #obj ob
     LEFT JOIN #cap cp ON cp.KIND = N'O' AND cp.OWNER_OBJ = ob.OBJ_NAME AND cp.COL_NAME = N''

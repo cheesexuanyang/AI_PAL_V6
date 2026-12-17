@@ -23,6 +23,9 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
         public bool IsTrap;
         /// <summary>When its data last changed (MAX(TIME_LOG); a view: its newest base table), or null when unknown.</summary>
         public DateTime? LastChange;
+        /// <summary>A view's ROW ID table (17-Dec-2026, ROW_ID_FROM): the table it is named after whose whole key it shows - its
+        /// IsRowId columns are that key and pick out one row. Null for a table and for a view without one.</summary>
+        public string RowIdFrom;
         /// <summary>No change in two years: likely an old module's table, not the one in use.</summary>
         public bool IsStale { get { return LastChange.HasValue && LastChange.Value < DateTime.Now.AddYears(-2); } }
         /// <summary>"last changed Aug 2020" when older than a year, else "".</summary>
@@ -62,7 +65,13 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
     {
         public string Object, Name, Caption, DataType, SensitiveReason;
         public int No, MaxLen;
-        public bool IsKey, IsSensitive;
+        /// <summary>A table's primary-key column; a view's column named like a key column of a table it reads (the AI's key list).</summary>
+        public bool IsKey;
+        public bool IsSensitive;
+        /// <summary>For the map, views only (17-Dec-2026): IsRowId = one of the fields that together pick out one row of the view
+        /// (IS_ROW_ID, the key of the table it is named after); IsLink = the key of another table it shows whole (IS_LINK, EMPE_ID of
+        /// EMPE_PROFILE). Both false on a database where docs\sql\AI_VIEW_CATALOG.sql has not been run again yet.</summary>
+        public bool IsRowId, IsLink;
     }
 
     /// <summary>MEASURED facts about one source for the user's company (AI_VIEW_FACT, filled by FactMiner; step 3, 7-Dec-2026).
@@ -268,26 +277,38 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
             name = name.Trim();
             CatalogObject o;
             if (_objects.TryGetValue(name, out o) && o.Modules != null) return o;
-            using (var cn = new SqlConnection(_cn))
-            using (var cmd = new SqlCommand("SELECT c.OBJ_NAME, c.OBJ_TYPE, c.CAPTION, c.ROW_CNT, c.COL_CNT, c.SENS_CNT, c.IS_SECURE, c.IS_HISTORY, c.REF_CNT, c.HAS_COMP_CODE, c.MDULE_IDS, " +
-                                            "p.PURPOSE, p.GRAIN, p.SCOPE, c.LAST_CHANGE, p.PREFER FROM dbo.AI_VIEW_CATALOG c LEFT JOIN dbo.AI_VIEW_PURPOSE p ON p.OBJ_NAME = c.OBJ_NAME WHERE c.OBJ_NAME = @N", cn))
+            // ROW_ID_FROM (17-Dec-2026) is read when the database has it; where docs\sql\AI_VIEW_CATALOG.sql has not been run again
+            // yet, the cards are read without it (no ROW ID table)
+            for (bool rowId = true; ; rowId = false)
             {
-                cmd.Parameters.Add("@N", SqlDbType.NVarChar, 128).Value = name;
-                cn.Open();
-                using (var rd = cmd.ExecuteReader())
+                try
                 {
-                    if (!rd.Read()) { _objects.Remove(name); return null; }
-                    o = new CatalogObject
+                    using (var cn = new SqlConnection(_cn))
+                    using (var cmd = new SqlCommand("SELECT c.OBJ_NAME, c.OBJ_TYPE, c.CAPTION, c.ROW_CNT, c.COL_CNT, c.SENS_CNT, c.IS_SECURE, c.IS_HISTORY, c.REF_CNT, c.HAS_COMP_CODE, c.MDULE_IDS, " +
+                                                    "p.PURPOSE, p.GRAIN, p.SCOPE, c.LAST_CHANGE, p.PREFER" + (rowId ? ", c.ROW_ID_FROM" : "") +
+                                                    " FROM dbo.AI_VIEW_CATALOG c LEFT JOIN dbo.AI_VIEW_PURPOSE p ON p.OBJ_NAME = c.OBJ_NAME WHERE c.OBJ_NAME = @N", cn))
                     {
-                        Name = rd.GetString(0), Type = rd.GetString(1), Caption = rd.IsDBNull(2) ? "" : rd.GetString(2),
-                        Rows = rd.IsDBNull(3) ? (long?)null : rd.GetInt64(3), Columns = rd.GetInt32(4), Sensitive = rd.GetInt32(5),
-                        IsSecure = rd.GetBoolean(6), IsHistory = rd.GetBoolean(7), Refs = rd.GetInt32(8), HasCompCode = rd.GetBoolean(9),
-                        Modules = rd.IsDBNull(10) ? "" : rd.GetString(10),
-                        Purpose = rd.IsDBNull(11) ? null : rd.GetString(11), Grain = rd.IsDBNull(12) ? null : rd.GetString(12), Scope = rd.IsDBNull(13) ? null : rd.GetString(13),
-                        LastChange = rd.IsDBNull(14) ? (DateTime?)null : rd.GetDateTime(14),
-                        IsTrap = !rd.IsDBNull(15) && !rd.GetBoolean(15)
-                    };
+                        cmd.Parameters.Add("@N", SqlDbType.NVarChar, 128).Value = name;
+                        cn.Open();
+                        using (var rd = cmd.ExecuteReader())
+                        {
+                            if (!rd.Read()) { _objects.Remove(name); return null; }
+                            o = new CatalogObject
+                            {
+                                Name = rd.GetString(0), Type = rd.GetString(1), Caption = rd.IsDBNull(2) ? "" : rd.GetString(2),
+                                Rows = rd.IsDBNull(3) ? (long?)null : rd.GetInt64(3), Columns = rd.GetInt32(4), Sensitive = rd.GetInt32(5),
+                                IsSecure = rd.GetBoolean(6), IsHistory = rd.GetBoolean(7), Refs = rd.GetInt32(8), HasCompCode = rd.GetBoolean(9),
+                                Modules = rd.IsDBNull(10) ? "" : rd.GetString(10),
+                                Purpose = rd.IsDBNull(11) ? null : rd.GetString(11), Grain = rd.IsDBNull(12) ? null : rd.GetString(12), Scope = rd.IsDBNull(13) ? null : rd.GetString(13),
+                                LastChange = rd.IsDBNull(14) ? (DateTime?)null : rd.GetDateTime(14),
+                                IsTrap = !rd.IsDBNull(15) && !rd.GetBoolean(15),
+                                RowIdFrom = rowId && !rd.IsDBNull(16) ? rd.GetString(16) : null
+                            };
+                        }
+                    }
+                    break;
                 }
+                catch (SqlException ex) when (rowId && ex.Number == 207) { }   // invalid column name: the older cards
             }
             _objects[o.Name] = o;
             return o;
@@ -337,23 +358,33 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
             if (name != null && _columns.TryGetValue(name.Trim(), out map)) return map;
             map = new Dictionary<string, CatalogColumn>(StringComparer.OrdinalIgnoreCase);
             if (string.IsNullOrWhiteSpace(name)) return map;
-            using (var cn = new SqlConnection(_cn))
-            using (var cmd = new SqlCommand("SELECT COL_NAME, COL_NO, CAPTION, DATA_TYPE, MAX_LEN, IS_KEY, IS_SENSITIVE, SENS_REASON " +
-                                            "FROM dbo.AI_VIEW_CATALOG_COL WHERE OBJ_NAME = @N ORDER BY COL_NO", cn))
+            // IS_ROW_ID and IS_LINK (17-Dec-2026) are read when the database has them, as ROW_ID_FROM in Get
+            for (bool rowId = true; ; rowId = false)
             {
-                cmd.Parameters.Add("@N", SqlDbType.NVarChar, 128).Value = name.Trim();
-                cn.Open();
-                using (var rd = cmd.ExecuteReader())
-                    while (rd.Read())
+                try
+                {
+                    using (var cn = new SqlConnection(_cn))
+                    using (var cmd = new SqlCommand("SELECT COL_NAME, COL_NO, CAPTION, DATA_TYPE, MAX_LEN, IS_KEY, IS_SENSITIVE, SENS_REASON" + (rowId ? ", IS_ROW_ID, IS_LINK" : "") +
+                                                    " FROM dbo.AI_VIEW_CATALOG_COL WHERE OBJ_NAME = @N ORDER BY COL_NO", cn))
                     {
-                        var c = new CatalogColumn
-                        {
-                            Object = name.Trim(), Name = rd.GetString(0), No = rd.GetInt32(1), Caption = rd.IsDBNull(2) ? "" : rd.GetString(2),
-                            DataType = rd.GetString(3), MaxLen = rd.IsDBNull(4) ? 0 : rd.GetInt32(4), IsKey = rd.GetBoolean(5),
-                            IsSensitive = rd.GetBoolean(6), SensitiveReason = rd.IsDBNull(7) ? null : rd.GetString(7)
-                        };
-                        map[c.Name] = c;
+                        cmd.Parameters.Add("@N", SqlDbType.NVarChar, 128).Value = name.Trim();
+                        cn.Open();
+                        using (var rd = cmd.ExecuteReader())
+                            while (rd.Read())
+                            {
+                                var c = new CatalogColumn
+                                {
+                                    Object = name.Trim(), Name = rd.GetString(0), No = rd.GetInt32(1), Caption = rd.IsDBNull(2) ? "" : rd.GetString(2),
+                                    DataType = rd.GetString(3), MaxLen = rd.IsDBNull(4) ? 0 : rd.GetInt32(4), IsKey = rd.GetBoolean(5),
+                                    IsSensitive = rd.GetBoolean(6), SensitiveReason = rd.IsDBNull(7) ? null : rd.GetString(7),
+                                    IsRowId = rowId && rd.GetBoolean(8), IsLink = rowId && rd.GetBoolean(9)
+                                };
+                                map[c.Name] = c;
+                            }
                     }
+                    break;
+                }
+                catch (SqlException ex) when (rowId && ex.Number == 207) { map.Clear(); }   // invalid column name: the older cards
             }
             _columns[name.Trim()] = map;
             return map;
