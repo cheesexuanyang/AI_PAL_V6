@@ -478,9 +478,8 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
             Func<string, string> canon = t => tables.FirstOrDefault(x => string.Equals(x, t, StringComparison.OrdinalIgnoreCase)) ?? t;
 
             // 2. joins: FROM base; each join hangs off an earlier table on real columns; COMP_CODE matched when both sides have it
-            var sb = new StringBuilder();
-            sb.Append("FROM dbo.").Append(tables[0]).Append(" A");
             var placed = new List<string> { tables[0] };
+            var written = new List<JoinSql>();
             foreach (var j in plan.Joins)
             {
                 string table = canon(j.Table);
@@ -490,7 +489,7 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                     r.Errors.Add("Join of " + table + ": \"from\" must be the base table or a table joined before it (got \"" + j.From + "\").");
                     continue;
                 }
-                string type = j.Type == "INNER" ? "INNER JOIN" : "LEFT JOIN";
+                string type = j.Type == "INNER" ? "INNER" : "LEFT";
                 bool compPaired = false;
                 var given = new List<Tuple<string, string>>();      // the plan's pairs, checked against the catalogue
                 foreach (var on in j.On)
@@ -535,15 +534,14 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                     Table = table, From = from, Company = company, Added = added,
                     Pairs = pairs.Where(p => company == null || !(DocKey.Same(p.Item1, company.Item1) && DocKey.Same(p.Item2, company.Item2))).ToList()
                 });
-                sb.Append("\n").Append(type).Append(" dbo.").Append(table).Append(" ").Append(aliasOf(table))
-                  .Append(" ON ").Append(string.Join(" AND ", conds));
+                written.Add(new JoinSql { Table = table, From = from, Type = type, Alias = aliasOf(table), On = string.Join(" AND ", conds) });
                 placed.Add(table);
             }
             foreach (string t in tables)
                 if (!placed.Contains(t, StringComparer.OrdinalIgnoreCase))
                     r.Errors.Add(t + " is listed but never joined.");
             if (!r.Ok) return r;
-            string fromClause = sb.ToString();
+            string fromClause = FromJoins(tables[0], written);
 
             // 3. columns: each on its object; sensitive ones listed; output names unique
             if (plan.Columns.Count == 0) r.Errors.Add("The plan has no columns.");
@@ -815,6 +813,51 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
 
         static readonly HashSet<string> Aggs = new HashSet<string> { "COUNT", "COUNT DISTINCT", "SUM", "AVG", "MIN", "MAX" };
 
+        /// <summary>One join as the SQL writes it: Type LEFT or INNER, On = its conditions.</summary>
+        sealed class JoinSql { public string Table, From, Type, Alias, On; }
+
+        /// <summary>FROM and the joins (17-Dec-2026): each join keeps its own LEFT or INNER, as the map shows it on its line. Written
+        /// in a row, an INNER JOIN hanging off a LEFT-joined table also drops the rows that LEFT JOIN keeps (FROM A LEFT JOIN B ..
+        /// INNER JOIN C ON B.X = C.X: every A without a B goes). So that table goes in brackets with the tables it INNER-joins, and
+        /// theirs in turn - FROM A LEFT JOIN (B INNER JOIN C ON ..) ON A.. = B.. - the way SQL Server Management Studio nests them:
+        /// B's rows need a C, A's rows stay. Every other join is written in a row, in the plan's order, as before.</summary>
+        static string FromJoins(string baseTable, List<JoinSql> joins)
+        {
+            var sb = new StringBuilder();
+            sb.Append("FROM dbo.").Append(baseTable).Append(" A");
+            var done = new HashSet<JoinSql>();
+            foreach (var j in joins)
+            {
+                if (!done.Add(j)) continue;
+                var inner = j.Type == "LEFT" ? InnerOf(j.Table, joins) : new List<JoinSql>();
+                if (inner.Count == 0)
+                {
+                    sb.Append("\n").Append(j.Type).Append(" JOIN dbo.").Append(j.Table).Append(" ").Append(j.Alias).Append(" ON ").Append(j.On);
+                    continue;
+                }
+                sb.Append("\nLEFT JOIN (dbo.").Append(j.Table).Append(" ").Append(j.Alias);
+                foreach (var m in inner)
+                {
+                    done.Add(m);
+                    sb.Append("\n    INNER JOIN dbo.").Append(m.Table).Append(" ").Append(m.Alias).Append(" ON ").Append(m.On);
+                }
+                sb.Append(")\n    ON ").Append(j.On);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>The joins hanging off this table by INNER JOIN, and off those by INNER JOIN in turn, in the plan's order (a join's
+        /// "from" always comes before it). A LEFT JOIN among them starts a row of its own after the brackets: the tables inside the
+        /// brackets can be named after them.</summary>
+        static List<JoinSql> InnerOf(string table, List<JoinSql> joins)
+        {
+            var tables = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { table };
+            var list = new List<JoinSql>();
+            foreach (var j in joins)
+                if (j.Type == "INNER" && tables.Contains(j.From)) { list.Add(j); tables.Add(j.Table); }
+            return list;
+        }
+
         static void Summed(ViewSql r, string table, string total)
         {
             List<string> list;
@@ -862,7 +905,8 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
     /// <summary>
     /// Hand-written SQL back into a plan: the SQL tab's "Edit SQL" -> "Check and use" (4-Dec-2026). It reads the kind of SELECT
     /// the builder writes: plain columns, YEAR / MONTH of a date, COUNT(*) / COUNT(DISTINCT ..) / SUM / AVG / MIN / MAX, one
-    /// table in FROM, LEFT or INNER joins on matching columns, WHERE rules joined by AND (the builder's operators and date
+    /// table in FROM, LEFT or INNER joins on matching columns (a table in brackets with the tables it joins too, as the builder
+    /// writes an INNER JOIN that hangs off a LEFT-joined table, 17-Dec-2026), WHERE rules joined by AND (the builder's operators and date
     /// rules), GROUP BY of the columns that are not totals. Anything else is refused with what it found and why, so whatever
     /// is accepted can be shown on the map. The SQL that is kept is never the user's text: the builder writes it again from
     /// the plan with all its checks (catalogue only, sensitive columns, values as parameters, the company column).
@@ -878,12 +922,24 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
 
         public static ViewPlan Read(string sql, ViewCatalog catalog, out string error)
         {
+            List<string> readAsInner;
+            return Read(sql, catalog, out error, out readAsInner);
+        }
+
+        /// <summary>readAsInner (17-Dec-2026): the tables whose LEFT JOIN works as an INNER JOIN in this SQL - an INNER JOIN is written
+        /// in a row after it - and so is INNER in the plan.</summary>
+        public static ViewPlan Read(string sql, ViewCatalog catalog, out string error, out List<string> readAsInner)
+        {
             error = null;
+            readAsInner = new List<string>();
             try
             {
                 if (string.IsNullOrWhiteSpace(sql)) throw new ReadError("There is no SQL to read.");
                 if (sql.Length > MaxLength) throw new ReadError("The SQL is too long (over " + MaxLength + " characters).");
-                return new Reader(Lex(sql), catalog).Query();
+                var reader = new Reader(Lex(sql), catalog);
+                var plan = reader.Query();
+                readAsInner = reader.ReadAsInner;
+                return plan;
             }
             catch (ReadError e) { error = e.Message; return null; }
         }
@@ -1008,7 +1064,7 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                 if (Cur.K != 'e') throw new ReadError("Only one SELECT can be read; there is more " + Near() + ".");
 
                 var plan = new ViewPlan { Base = tables[0] };
-                plan.Joins.AddRange(joins);
+                plan.Joins.AddRange(InPlanOrder());
                 foreach (var it in items)
                 {
                     var c = ToColumn(it);
@@ -1094,10 +1150,19 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
 
             // ---- FROM and the joins
             readonly List<ViewJoin> joins = new List<ViewJoin>();
+            /// <summary>The LEFT joins read as INNER (17-Dec-2026): an INNER JOIN written in a row after them drops their empty rows.</summary>
+            public readonly List<string> ReadAsInner = new List<string>();
 
             void From()
             {
-                AddTable();
+                Joins(new List<string> { AddTable() });
+            }
+
+            // The joins of one level: the FROM itself, or one pair of brackets - the builder writes A LEFT JOIN (B INNER JOIN C ON ..)
+            // ON A.. = B.. when an INNER JOIN hangs off a LEFT-joined table (17-Dec-2026). level = the tables of this level so far,
+            // its first table first; an ON matches tables of its own level only, as in SQL Server.
+            void Joins(List<string> level)
+            {
                 while (true)
                 {
                     string type;
@@ -1107,9 +1172,63 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                     else if (Kw("RIGHT") || Kw("FULL") || Kw("CROSS") || Kw("OUTER")) throw new ReadError(Cur.T.ToUpperInvariant() + " joins cannot be used: the map has LEFT and INNER joins.");
                     else if (Sym(",")) throw new ReadError("Tables separated by commas cannot be used: write LEFT JOIN or INNER JOIN with ON.");
                     else break;
+                    if (Sym("(") && !Kw("SELECT", 1))
+                    {
+                        // a table in brackets with the tables it joins; its own join comes first in the plan, before theirs
+                        p++;
+                        int at = joins.Count;
+                        var inside = new List<string> { AddTable() };
+                        Joins(inside);
+                        NeedSym(")");
+                        NeedKw("ON", "Expected ON after the brackets");
+                        joins.Insert(at, OnPairs(inside[0], type, level, true));
+                        level.AddRange(inside);
+                        continue;
+                    }
                     string table = AddTable();
                     NeedKw("ON", "Expected ON after the joined table");
-                    joins.Add(OnPairs(table, type));
+                    var j = OnPairs(table, type, level, false);
+                    joins.Add(j);
+                    level.Add(table);
+                    if (type == "INNER") ReadInner(j.From, level[0]);
+                }
+            }
+
+            readonly Dictionary<string, string> letterOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // table -> its short name
+
+            // The plan's order of the joins. The builder names the tables A, B, C... in the plan's order, and since 17-Dec-2026 it
+            // writes a table in brackets with the tables it INNER-joins, which can put a later table before an earlier one: its own
+            // SQL read back in the letters' order keeps the plan, and so the letters, as they were. Other SQL: the order it is written in.
+            List<ViewJoin> InPlanOrder()
+            {
+                var letters = tables.Select(x => { string a; return letterOf.TryGetValue(x, out a) && a.Length == 1 ? char.ToUpperInvariant(a[0]) : '?'; }).ToList();
+                if (letters[0] != 'A' || !letters.OrderBy(c => c).Select((c, i) => c == (char)('A' + i)).All(ok => ok)) return joins;
+                var order = joins.OrderBy(j => char.ToUpperInvariant(letterOf[j.Table][0])).ToList();
+                var placed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { tables[0] };
+                foreach (var j in order)
+                {
+                    if (!placed.Contains(j.From)) return joins;
+                    placed.Add(j.Table);
+                }
+                return order;
+            }
+
+            // An INNER JOIN written in a row drops every row in which the table it hangs off is empty, so the LEFT joins on the way
+            // up to that table work as INNER joins in this SQL: the plan says so. Kept LEFT, the builder would put the INNER JOIN in
+            // brackets and keep those rows - not what the SQL said.
+            void ReadInner(string from, string levelFirst)
+            {
+                string t = from;
+                for (int n = 0; n <= joins.Count && !Same(t, levelFirst); n++)
+                {
+                    var up = joins.FirstOrDefault(x => Same(x.Table, t));
+                    if (up == null) return;
+                    if (up.Type == "LEFT")
+                    {
+                        up.Type = "INNER";
+                        if (!ReadAsInner.Contains(up.Table, StringComparer.OrdinalIgnoreCase)) ReadAsInner.Add(up.Table);
+                    }
+                    t = up.From;
                 }
             }
 
@@ -1129,14 +1248,19 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                 {
                     if (names.ContainsKey(alias)) throw new ReadError("The short name \"" + alias + "\" is used twice.");
                     names[alias] = name;
+                    letterOf[name] = alias;
                 }
                 if (!names.ContainsKey(name)) names[name] = name;
                 return name;
             }
 
-            ViewJoin OnPairs(string table, string type)
+            // level: the tables before it on its level (17-Dec-2026); afterBrackets: the ON after a pair of brackets, which matches
+            // their first table (table) with a table before them
+            ViewJoin OnPairs(string table, string type, List<string> level, bool afterBrackets)
             {
                 var j = new ViewJoin { Table = table, Type = type };
+                string must = afterBrackets ? "The ON after the brackets has to match their first table, " + table + ", with a table before them."
+                                            : "Each ON pair has to match " + table + " with a table before it" + (level.Count > 0 && !Same(level[0], tables[0]) ? " in the same brackets." : ".");
                 while (true)
                 {
                     if (Sym("(")) throw new ReadError("ON can only match columns, one pair after the other with AND (" + Near() + ").");
@@ -1150,7 +1274,8 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                     string other, fromCol, toCol;
                     if (Same(lt, table) && !Same(rt, table)) { other = rt; fromCol = r.Name; toCol = l.Name; }
                     else if (Same(rt, table) && !Same(lt, table)) { other = lt; fromCol = l.Name; toCol = r.Name; }
-                    else throw new ReadError("Each ON pair has to match " + table + " with a table before it.");
+                    else throw new ReadError(must);
+                    if (!level.Contains(other, StringComparer.OrdinalIgnoreCase)) throw new ReadError(must);
                     if (j.From == null) j.From = other;
                     else if (!Same(j.From, other)) throw new ReadError("The join of " + table + " matches it with two different tables; a join hangs off one table only.");
                     // COMP_CODE is matched by the builder by itself when both sides have it

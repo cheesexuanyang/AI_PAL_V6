@@ -218,7 +218,8 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                     ["errors"] = new JArray("This design has calculated columns (" + string.Join(", ", current.Columns.Where(c => c.Calc != null).Select(c => c.WantAlias)) +
                                             "): Edit SQL cannot read them back. Change them with AI Pal, or drop them on the Columns tab first.")
                 };
-            var plan = ViewSqlReader.Read(sql, cat, out err);
+            List<string> readAsInner;
+            var plan = ViewSqlReader.Read(sql, cat, out err, out readAsInner);
             if (plan == null) return new JObject { ["ok"] = false, ["errors"] = new JArray(err) };
             // a document number typed in part goes whole (9-Dec-2026): the map then shows what the SQL does
             var docAdded = DocKey.CompletePlan(plan, cat);
@@ -250,6 +251,11 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
             var notes = v.Warnings.ToList();
             if (docAdded.Count > 0)
                 notes.Insert(0, "Matched on the whole document number (DOC_TYPE, DEPT_CODE and RUN_NO go together): added " + string.Join("; ", docAdded) + ".");
+            // 17-Dec-2026: the map keeps each join's own LEFT / INNER, so a LEFT JOIN that the typed SQL turns into an INNER one is
+            // read as INNER, and said
+            if (readAsInner.Count > 0)
+                notes.Insert(0, "Read as INNER JOIN: " + string.Join(", ", readAsInner) + ". In the SQL as typed, an INNER JOIN written in a row after a LEFT JOIN " +
+                                "drops the rows the LEFT JOIN keeps. To keep them, switch the join back to LEFT on the map: the program then puts the INNER JOIN in brackets.");
             return new JObject
             {
                 ["ok"] = true, ["plan"] = JObject.Parse(plan.ToJson()),
