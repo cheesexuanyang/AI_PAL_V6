@@ -132,7 +132,7 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                 ["groups"] = new JArray(v.GroupColumns.Cast<object>().ToArray()),
                 ["aliases"] = JObject.FromObject(v.Aliases),
                 // every join as the SQL has it (9-Dec-2026): the map's join box shows these, and puts the pairs the program added
-                // (the rest of a document number) into the design
+                // (since 17-Dec-2026 only the company match of a link through another document's number) into the design
                 ["joins"] = JoinsJson(v)
             };
             if (!v.Ok) return res;

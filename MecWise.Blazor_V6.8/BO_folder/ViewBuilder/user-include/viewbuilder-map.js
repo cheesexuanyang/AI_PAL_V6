@@ -75,6 +75,18 @@
       '@keyframes vbmFade{from{opacity:0}to{opacity:1}}@keyframes vbmLine{from{opacity:0}to{opacity:.85}}@keyframes vbmSpin{to{transform:rotate(360deg)}}' +
       '.vbm-in{animation:vbmIn .42s cubic-bezier(.2,.7,.2,1) both}.vbm-fade{animation:vbmFade .45s ease both}.vbm-line{animation:vbmLine .45s ease both}' +
       '.vbm-spin{animation:vbmSpin .9s linear infinite}' +
+      // a line per field (17 Dec 2026): the dot to drag shows on the field under the pointer; the fields of a line light up
+      '.vbm-row .vbm-row-dot{opacity:0;transition:opacity .12s}.vbm-row:hover .vbm-row-dot,.vbm-row .vbm-row-dot:focus-visible{opacity:1}' +
+      '.vbm-row.vbm-row-lit{background:#EFE6F6 !important}' +
+      '.vbm-row.vbm-row-sel{background:#E9DCF3 !important;box-shadow:inset 3px 0 0 #815496}' +
+      '.vbm-row.vbm-row-glow{background:#E7F5EC !important;box-shadow:inset 3px 0 0 #2F9E5B}' +
+      '.vbm-row.vbm-row-over{background:#C9EAD5 !important;box-shadow:inset 3px 0 0 #2F9E5B,inset 0 0 0 2px #2F9E5B}' +
+      '.vbm-fl-hit{cursor:pointer;pointer-events:stroke}.vbm-fl-hit:focus{outline:none}' +   // a line with the focus lights up instead
+      // the join's status on every line (a Venn icon): hovering one lights up all the join's lines; the keyboard ring
+      '.vbm-fl-svg g.vbm-hot .vbm-fl-line{stroke-width:3px;stroke-opacity:1}' +
+      '.vbm-venn:focus-visible{outline:2px solid #815496;outline-offset:1px;border-radius:4px}' +
+      // a key field's name: a little heavier than the font's bold (the user: "the bold can be slightly bolder")
+      '.vbm-key-name{-webkit-text-stroke:.4px currentColor}' +
       '@media (prefers-reduced-motion:reduce){.vbm-in,.vbm-fade,.vbm-line,.vbm-spin{animation:none}}';
     document.head.appendChild(s);
   }
@@ -131,7 +143,10 @@
       sqlEdit: null,   // the SQL tab's editor: { text, msg, warn, busy }
       // filter boxes (8 Dec 2026). A live design: the ticks changed on the screen wait here (column index -> on) until "Update boxes";
       // st.plan keeps what Adhoc Query has. boxOpen: the Yes / No box; boxDone: the message after an update; boxNote: "no room"
-      boxPending: {}, boxOpen: false, boxBusy: false, boxError: '', boxDone: '', boxNote: ''
+      boxPending: {}, boxOpen: false, boxBusy: false, boxError: '', boxDone: '', boxNote: '',
+      // a line per field (17 Dec 2026): lineStyle curved (the user's pick, 17 Dec) | elbow | straight; joinAt = where the join box opened (it stays there);
+      // joinPair = the line clicked to open it; pairOpts = the known joins between the tables on the map ('A|B' -> api.joins answer)
+      lineStyle: options.lineStyle || 'curved', joinAt: null, joinPair: null, pairOpts: {}, pairOptsKey: '', linesSig: ''
     };
     var listeners = [], timer = 0, drag = null, drawSeq = 0;
     ensureAnim();
@@ -417,11 +432,12 @@
     }
     function setPublishing(on) { pub.busy = !!on; if (on) { pub.open = true; pub.error = ''; } renderPublish(); }
     // the box closes when the user clicks anywhere else (not while it works)
-    document.addEventListener('mousedown', function (e) {
+    function onPubDocDown(e) {
       if (dead || !pubBox || pubBox.contains(e.target)) return;
       if (pub.open && !pub.busy) { pub.open = false; pub.error = ''; renderPublish(); }
       if (unpub.open && !unpub.busy) { unpub.open = false; unpub.error = ''; renderPublish(); }
-    }, true);
+    }
+    document.addEventListener('mousedown', onPubDocDown, true);
 
     // ---- Unpublish (8 Dec 2026, the user's OK: the Adhoc query and the view go): asks first - what goes, who loses it, that the design
     // stays as a draft - then "Yes, unpublish" or "No". The server refuses, and removes nothing, when something else uses the view.
@@ -482,6 +498,7 @@
     // is on the map. Moving a card is not a change (as in the prototype); the cards keep their places when a draft comes back.
     var verBox = null;
     function renderVersions() {
+      if (st.toast && st.toast.undo && st.toast.shown !== toastUndo()) renderToast();   // the message's Undo is for its own draft only
       if (!verBox) return;
       verBox.innerHTML = '';
       var n = st.versions.length;
@@ -579,6 +596,7 @@
         if (seq !== st.buildSeq) return;
         st.build = res; st.building = false;
         if (takeAdded(res) || st.joinEdit !== null) { render(); return; }   // the join box (its pairs, its result line) and the line's label
+        if (linesSig() !== st.linesSig && !fl && !drag) { render(); return; }   // the check changed a company match: its line moves
         renderSide();
       }, function (err) {
         if (seq !== st.buildSeq) return;
@@ -594,8 +612,9 @@
     function colCard(t, c) { var cd = st.cards[(t || '').toUpperCase()]; return cd && cd.columns ? cd.columns.find(function (k) { return same(k.name, c); }) : null; }
 
     // ---- joins on several columns (9 Dec 2026, the user: a claim payment and its lines were joined on DEPT_CODE alone). A MecWise
-    // document is COMP_CODE + DOC_TYPE + DEPT_CODE + RUN_NO: the SERVER completes the number in every plan (DocKey) and says which
-    // pairs it added; the map puts them into the design and shows the number as one row in the join box. These helpers only show.
+    // document is COMP_CODE + DOC_TYPE + DEPT_CODE + RUN_NO: a part matched here brings the other parts (withDocParts); AI Pal's drafts
+    // and typed SQL get them from the server (DocKey.CompletePlan). Since 17 Dec 2026 the server's check no longer puts back a part the
+    // user took away; it still says when it added the company match of a link through another document's number (takeAdded).
     var DOC_PARTS = ['DOC_TYPE', 'DEPT_CODE', 'RUN_NO'];
     // an option of api.joins as pairs [the other table's column, this table's column]: a document number is one option with all
     // its parts (o.pairs), any other option one pair
@@ -612,46 +631,105 @@
       }
       return null;
     }
-    // the pairs as rows for the box: the three parts of one document number together, every other pair on its own
-    function pairRows(pairs) {
-      var out = [], sets = {};
-      pairs.forEach(function (p) {
-        var a = docSplit(p[0]), b = docSplit(p[1]);
-        if (a && b && a.part === b.part) {
-          var k = a.prefix + '|' + b.prefix;
-          if (!sets[k]) { sets[k] = { prefixes: [a.prefix, b.prefix], pairs: [] }; out.push(sets[k]); }
-          sets[k].pairs.push(p);
-          return;
-        }
-        out.push({ pairs: [p] });
-      });
-      var rows = [];
-      out.forEach(function (g) {
-        var whole = !!g.prefixes && DOC_PARTS.every(function (x) { return g.pairs.some(function (p) { return same(p[0], g.prefixes[0] + x) && same(p[1], g.prefixes[1] + x); }); });
-        // always in the same order: DOC_TYPE + DEPT_CODE + RUN_NO
-        if (whole) g.pairs.sort(function (p, q) { return DOC_PARTS.indexOf(docSplit(p[0]).part) - DOC_PARTS.indexOf(docSplit(q[0]).part); });
-        if (whole) rows.push({ doc: true, pairs: g.pairs, text: g.pairs.map(function (p) { return p[0]; }).join(' + ') + ' = ' + g.pairs.map(function (p) { return p[1]; }).join(' + ') });
-        else g.pairs.forEach(function (p) { rows.push({ doc: false, pairs: [p], text: p[0] + ' = ' + p[1] }); });
-      });
-      return rows;
-    }
-    // a join as the SQL has it: its company match (from the last check; else COMP_CODE when both tables have it) and its other pairs
+    // a company column (COMP_CODE, REF_COMP_CODE...) and a pair of two: the company alone is no join - it pairs every row with every
+    // row of the same company (17 Dec 2026, review: A.COMP_CODE dropped on B.REF_COMP_CODE was saved as a join)
+    function isCompanyCol(c) { c = String(c || '').toUpperCase(); return c === 'COMP_CODE' || /_COMP_CODE$/.test(c); }
+    function companyPair(p) { return !!p && isCompanyCol(p[0]) && isCompanyCol(p[1]); }
+    // a join as the SQL has it: its company match (from the last check; else COMP_CODE when both tables have it), its other pairs
+    // (never a company pair) and extra = company pairs of the design that are not its company match (typed SQL, an old design)
     function joinInfo(j) {
       var b = st.build, ji = b && (b.joins || []).find(function (x) { return same(x.table, j.table) && same(x.from, j.from); });
       var company = ji ? ji.company : (colCard(j.from, 'COMP_CODE') && colCard(j.table, 'COMP_CODE') ? ['COMP_CODE', 'COMP_CODE'] : null);
-      var pairs = (j.on || []).filter(function (o) {
-        return !(same(o[0], 'COMP_CODE') && same(o[1], 'COMP_CODE')) && !(company && same(o[0], company[0]) && same(o[1], company[1]));
-      });
+      var pairs = (j.on || []).filter(function (o) { return !companyPair(o); });
       // every company match the SQL has: a link through another document's company (REF_COMP_CODE) keeps COMP_CODE = COMP_CODE as
       // well when the join also has a plain document number (the builder's rule)
       var companies = company ? [company] : [];
       var plainDoc = pairs.some(function (p) { var a = docSplit(p[0]), b = docSplit(p[1]); return a && b && !a.prefix && !b.prefix; });
       if (company && !(same(company[0], 'COMP_CODE') && same(company[1], 'COMP_CODE')) && plainDoc) companies.unshift(['COMP_CODE', 'COMP_CODE']);
-      return { company: company, companies: companies, pairs: pairs };
+      var extra = (j.on || []).filter(function (o) {
+        return companyPair(o) && !companies.some(function (c) { return same(c[0], o[0]) && same(c[1], o[1]); });
+      });
+      return { company: company, companies: companies, pairs: pairs, extra: extra };
     }
     function hasPair(j, p) { return (j.on || []).some(function (o) { return same(o[0], p[0]) && same(o[1], p[1]); }); }
-    // the pairs the program added to a document number (the last check's "added") go into the design - into the draft on the map,
-    // not a new one, so Undo still takes back the change that caused them
+    function hasDocSet(t, prefix) { return DOC_PARTS.every(function (x) { return !!colCard(t, prefix + x); }); }
+
+    // ---- a line per field (17 Dec 2026, the user: "as in SSMS, COMP_CODE should have a line, DEPT_CODE should have a line"):
+    // what a matched pair is - the company match (always there, locked), a part of the document number, or the user's own pair
+    function pairKind(j, p, ji) {
+      ji = ji || joinInfo(j);
+      if (ji.companies.some(function (c) { return same(c[0], p[0]) && same(c[1], p[1]); })) return 'company';
+      var a = docSplit(p[0]), b = docSplit(p[1]);
+      return a && b && a.part === b.part && hasDocSet(j.from, a.prefix) && hasDocSet(j.table, b.prefix) ? 'doc' : 'own';
+    }
+    // joined = it hangs off a table on the map AND matches on something besides the company (the company alone is no join)
+    function isJoined(j) {
+      return !!j && !!j.from && tables().some(function (t) { return same(t, j.from); }) && joinInfo(j).pairs.length > 0;
+    }
+    // the table a join hangs off - for a table not joined yet, the one a drag joins it to: its own "from", else the first table
+    function parentOf(j) { return j.from && tables().some(function (t) { return same(t, j.from); }) ? canon(j.from) : st.plan.base; }
+    // the parts of a document number always in the same order: DOC_TYPE, DEPT_CODE, RUN_NO
+    function docOrder(p, q) {
+      var a = docSplit(p[0]), b = docSplit(q[0]);
+      return (a.prefix < b.prefix ? -1 : a.prefix > b.prefix ? 1 : 0) || DOC_PARTS.indexOf(a.part) - DOC_PARTS.indexOf(b.part);
+    }
+    // every line of a join, in the order drawn: the company match(es), the parts of the document number, then the user's own pairs
+    function linePairs(j) {
+      if (!j) return [];
+      // not joined yet: no line at all - its COMP_CODE line comes with the first real field (17 Dec 2026, the user: "go back to the
+      // old rule"; COMP_CODE alone would pair every row with every row of the same company)
+      if (!isJoined(j)) return [];
+      var ji = joinInfo(j), out = [], docs = [], own = [];
+      ji.companies.forEach(function (p) { out.push({ p: p, kind: 'company' }); });
+      ji.pairs.forEach(function (p) { (pairKind(j, p, ji) === 'doc' ? docs : own).push(p); });
+      docs.sort(docOrder);
+      docs.forEach(function (p) { out.push({ p: p, kind: 'doc' }); });
+      // a company pair the design has besides its company match is in the SQL too: a line of its own, which can be taken away
+      own.concat(ji.extra).forEach(function (p) { out.push({ p: p, kind: 'own' }); });
+      return out;
+    }
+    function linesSig() {
+      return st.plan.joins.map(function (j) { return j.table + ':' + linePairs(j).map(function (lp) { return lp.p.join('='); }).join(','); }).join('|');
+    }
+    // the fields of a card that have a line
+    function linkedCols(name) {
+      var out = [];
+      st.plan.joins.forEach(function (j) {
+        var mineFrom = same(parentOf(j), name), mineTable = same(j.table, name);
+        if (!mineFrom && !mineTable) return;
+        linePairs(j).forEach(function (lp) { var c = mineFrom ? lp.p[0] : lp.p[1]; if (!out.some(function (x) { return same(x, c); })) out.push(c); });
+      });
+      return out;
+    }
+    // the likely matches of a card: its fields that a strong known join (a foreign key, or one 5 views or more use) links to another
+    // table on the map - on show, so they can be dropped on
+    function suggestedCols(name) {
+      var out = [];
+      Object.keys(st.pairOpts).forEach(function (k) {
+        var p = st.pairOpts[k], mine = same(p.a, name) ? 'a' : same(p.b, name) ? 'b' : null;
+        if (!mine || !tables().some(function (t) { return same(t, mine === 'a' ? p.b : p.a); })) return;
+        (p.options || []).forEach(function (o) {
+          if (!(o.source === 'FK' || (o.evidence || 0) >= 5)) return;
+          optPairs(o, mine === 'a').forEach(function (pr) { if (colCard(name, pr[1]) && !out.some(function (x) { return same(x, pr[1]); })) out.push(pr[1]); });
+        });
+      });
+      return out;
+    }
+    // the known joins between the tables on the map, asked once for each set of tables
+    function loadPairOpts() {
+      var ts = tables(), key = ts.map(function (t) { return t.toUpperCase(); }).sort().join('|');
+      if (ts.length < 2 || st.pairOptsKey === key) return;
+      st.pairOptsKey = key;
+      Promise.resolve(api.joins(ts)).then(function (pairs) {
+        if (st.pairOptsKey !== key) return;
+        st.pairOpts = {};
+        (pairs || []).forEach(function (p) { st.pairOpts[String(p.a).toUpperCase() + '|' + String(p.b).toUpperCase()] = p; });
+        if (!fl && !drag && !st.drawing) renderMap();
+      }, function () { if (st.pairOptsKey === key) st.pairOptsKey = ''; });   // not answered: asked again at the next drawing
+    }
+    // the pairs the program added (the last check's "added" - since 17 Dec 2026 only the company match of a link through another
+    // document's number, REF_COMP_CODE = COMP_CODE) go into the design - into the draft on the map, not a new one, so Undo still
+    // takes back the change that caused them
     function takeAdded(res) {
       if (!res || isLive()) return false;
       var words = [];
@@ -692,6 +770,9 @@
       var room = mapBox.clientWidth || 0;
       var gap = room > 0 && room < 2 * CARD_W + 190 + 32 ? Math.max(150, room - 2 * CARD_W - 40) : 190;
       p = { x: 16 + (n % 2) * (CARD_W + gap), y: 56 + Math.floor(n / 2) * 330 };
+      // under the card above it, however long that one is (keys, links and matched fields on top make a card longer, 17 Dec 2026)
+      var above = n >= 2 ? tables()[n - 2] : null, at = above && st.plan.layout[above];
+      if (at) p.y = Math.max(p.y, at.y + Math.max(cardHeight(above), cardGuess(above)) + 40);
       st.plan.layout[name] = p;
       return p;
     }
@@ -704,9 +785,14 @@
     function cardHeight(name) {
       var el = drawnCard(name);
       if (el && el.offsetHeight) return el.offsetHeight;
+      return cardGuess(name);
+    }
+    // the card's height before it is drawn: the fields it keeps on show (keys, links, matched fields - see cardEl), at least SHOW
+    function cardGuess(name) {
       var cd = st.cards[name.toUpperCase()]; var n = cd && cd.columns ? cd.columns.length : 0;
-      var shown = st.expanded[name] ? Math.min(n, 14) : Math.min(n, SHOW);
-      return HEAD_H + shown * ROW_H + (n > SHOW ? MORE_H : 0) + (st.expanded[name] && n > SHOW ? 34 : 0);
+      var keep = Math.max(SHOW, fieldRanks(name).filter(function (x) { return x.r < 300; }).length);
+      var shown = st.expanded[name] ? Math.min(n, 14) : Math.min(n, keep);
+      return HEAD_H + shown * ROW_H + (n > keep ? MORE_H : 0) + (st.expanded[name] && n > SHOW ? 34 : 0);
     }
 
     // ---- actions
@@ -733,7 +819,7 @@
           });
           var j = { table: cd.name, type: 'LEFT', from: best ? best.other : st.plan.base, on: best ? best.on : [] };
           st.plan.joins.push(j);
-          st.msg = best ? '' : 'No known join for ' + cd.name + ': click its join line to pick the matching columns.';
+          st.msg = best ? '' : 'No known join for ' + cd.name + ': drag a field\'s dot onto the matching field in another table.';
           pos(cd.name);
           changed(true, 'Added ' + cd.name);
         });
@@ -744,7 +830,10 @@
         if (st.plan.joins.length) { st.msg = 'Remove the other tables first: everything joins to the first table.'; render(); return; }
         st.plan = emptyPlan(); st.cards = {}; st.build = null; changed(false, 'Removed ' + name); return;
       }
-      if (st.plan.joins.some(function (j) { return same(j.from, name); })) { st.msg = 'Another table joins through ' + name + ': remove that one first.'; render(); return; }
+      if (st.plan.joins.some(function (j) { return same(j.from, name) && isJoined(j); })) { st.msg = 'Another table joins through ' + name + ': remove that one first.'; render(); return; }
+      // a table that hung off this one but is NOT JOINED (nothing matched) does not hold it back: it waits under the first table
+      // (17 Dec 2026, review)
+      st.plan.joins.forEach(function (j) { if (same(j.from, name) && !same(j.table, name)) { j.from = st.plan.base; j.on = []; } });
       st.plan.joins = st.plan.joins.filter(function (j) { return !same(j.table, name); });
       var gone = st.plan.columns.filter(function (c) { return c.calc && calcUses(c, name); }).map(function (c) { return c.alias; });
       st.plan.columns = st.plan.columns.filter(function (c) { return !same(c.table, name) && !(c.calc && calcUses(c, name)); });
@@ -789,21 +878,14 @@
     }
     function askReason(s) { st.sens = s; st.sensText = ''; render(); setTimeout(function () { var i = root.querySelector('.vbm-sens input'); if (i) i.focus(); }, 0); }
 
-    // ---- join tables by dragging, as in an ERD (7 Dec 2026, the user's asks): grab a join LINE and drop it on another table to
-    // join that line's table there instead, or hover a card and drag one of the DOTS on its edges onto another table to join
-    // the two (the card dragged from joins to the one dropped on; from the first table, the other table joins to it). While
-    // dragging: the line being moved is hidden, the new one follows the pointer from the edge, a hint by the pointer says
-    // what will happen, and the tables light up: green = a join other views use, grey dashed = none known (pick the columns
-    // after), faded = not possible (it hangs off the table being joined, or it is the first table). Empty space cancels.
-    var link = null, canvasEl = null, GREEN = '#2F9E5B', dotTimers = {};
+    // ---- a line per field (17 Dec 2026, the user's ask and picks): hover a field and drag its dot onto a field in another table.
+    // While dragging, the fields that would make a good match light up green (the same name, or a join other views use); the one
+    // under the pointer lights up stronger and a hint says what will happen. A part of the document number brings the other parts
+    // (the user's pick). Empty space cancels. This replaces the 7 Dec drags (a join line onto a table, the dots on a card's edges).
+    var fl = null, canvasEl = null;
     function joinOf(name) { return st.plan.joins.find(function (j) { return same(j.table, name); }) || null; }
     function hangsOff(t, anc) { var j = joinOf(t), n = 0; while (j && n++ < 10) { if (same(j.from, anc)) return true; j = joinOf(j.from); } return false; }
     function canon(name) { return tables().find(function (t) { return same(t, name); }) || name; }
-    // which table would join to which if dropped on t
-    function planned(l, t) {
-      if (l.mode === 'card' && same(l.src, st.plan.base)) return { child: canon(t), parent: l.src };
-      return { child: l.src, parent: canon(t) };
-    }
     function orderJoins() {
       // each join after the one of the table it hangs off (the plan reads them in order)
       var placed = [st.plan.base], rest = st.plan.joins.slice(), out = [];
@@ -814,151 +896,199 @@
       }
       st.plan.joins = out;
     }
-    function linkState(t) {
-      if (!link || same(t, link.src)) return 'no';
-      var pj = planned(link, t);
-      if (same(pj.child, st.plan.base) || hangsOff(pj.parent, pj.child)) return 'no';
-      return link.best[t.toUpperCase()] ? 'known' : 'unknown';
+    function rowEl(t, c) {
+      var card = drawnCard(t);
+      return card ? Array.prototype.find.call(card.querySelectorAll('label[data-name]'), function (r) { return same(r.getAttribute('data-name'), c); }) || null : null;
     }
-    function tipText(t) {
-      if (!t) return 'Drop on a table to join it - empty space cancels';
-      if (same(t, link.src)) return 'Drop on another table';
-      var pj = planned(link, t), s = linkState(t), b = link.best[t.toUpperCase()];
-      if (s === 'no') return same(pj.child, st.plan.base) ? 'The first table cannot join to another one' : pj.parent + ' hangs off ' + pj.child + ' - not possible';
-      if (!b) return 'Join ' + pj.child + ' to ' + pj.parent + ' - no known join, pick the columns after';
-      var cols = b.doc ? 'the document number (' + DOC_PARTS.join(' + ') + ')'
-        : same(pj.child, link.src) ? b.pairs[0][0] + ' = ' + b.pairs[0][1] : b.pairs[0][1] + ' = ' + b.pairs[0][0];
-      return 'Join ' + pj.child + ' to ' + pj.parent + ' on ' + cols;
-    }
-    function paintTargets() {
+    function rowClass(cls, list) {
       if (!canvasEl) return;
-      Array.prototype.forEach.call(canvasEl.querySelectorAll('article[data-table]'), function (card) {
-        var t = card.getAttribute('data-table'), s = link ? linkState(t) : null, over = !!(link && link.over && same(link.over, t));
-        var lit = s === 'known' || s === 'unknown';
-        card.style.outline = lit ? (over ? '3px ' : '2px ') + (s === 'known' ? 'solid ' + GREEN : 'dashed #9AA0A6') : '';
-        card.style.outlineOffset = lit ? '2px' : '';
-        card.style.opacity = link && s === 'no' && !same(t, link.src) ? '0.5' : '';
-        if (lit) card.setAttribute('data-link-target', s); else card.removeAttribute('data-link-target');
-      });
+      Array.prototype.forEach.call(canvasEl.querySelectorAll('label.' + cls), function (r) { r.classList.remove(cls); });
+      (list || []).forEach(function (tc) { var r = rowEl(tc[0], tc[1]); if (r) r.classList.add(cls); });
     }
-    // the line, label and dots of one join, hidden while that line is being moved
-    function showLineOf(t, show) {
-      if (!canvasEl) return;
-      Array.prototype.forEach.call(canvasEl.querySelectorAll('[data-line-of]'), function (el) { if (same(el.getAttribute('data-line-of'), t)) el.style.visibility = show ? '' : 'hidden'; });
+    // where a field's line meets its card: the card's left or right edge, at the field's row (the row as drawn, scrolled with the card's
+    // list; a field out of sight: the nearest edge of the list, and hidden = true)
+    function rowAnchor(t, col) {
+      var p = pos(t), el = drawnCard(t), w = el && el.offsetWidth ? el.offsetWidth : CARD_W, r = col ? rowEl(t, col) : null;
+      if (!el || !r || !r.offsetParent) return { x: p.x, w: w, y: p.y + HEAD_H / 2, hidden: true };
+      var body = r.parentNode, top = body.offsetTop, bot = top + body.clientHeight, y = r.offsetTop - body.scrollTop + r.offsetHeight / 2;
+      var hidden = y < top + 2 || y > bot - 2;
+      return { x: p.x, w: w, y: p.y + Math.max(top + 4, Math.min(bot - 4, y)), hidden: hidden };
     }
-    // the dots on a card's edges: shown while the pointer is on the card or on one of them
-    function showDots(name, show) {
-      clearTimeout(dotTimers[name]);
-      if (show && isLive()) return;                          // a live design: no joining, so no dots
-      var set = function (on) {
-        if (!pillsLayer) return;
-        Array.prototype.forEach.call(pillsLayer.querySelectorAll('[data-card-dot]'), function (d) { if (same(d.getAttribute('data-card-dot'), name)) d.style.opacity = on ? '1' : '0'; });
-      };
-      if (show) set(true); else dotTimers[name] = setTimeout(function () { set(false); }, 150);
+    // the join a match between field ac of table a and field bc of table b goes into: { j, pair [from's, table's], newFrom } | { err }
+    function pairPlan(a, ac, b, bc) {
+      var j = st.plan.joins.find(function (x) { return same(x.table, b) && same(parentOf(x), a); });
+      if (j) return { j: j, pair: [ac, bc] };
+      j = st.plan.joins.find(function (x) { return same(x.table, a) && same(parentOf(x), b); });
+      if (j) return { j: j, pair: [bc, ac] };
+      var jb = joinOf(b), ja = joinOf(a);
+      if (jb && !isJoined(jb) && !hangsOff(a, b)) return { j: jb, newFrom: a, pair: [ac, bc] };
+      if (ja && !isJoined(ja) && !hangsOff(b, a)) return { j: ja, newFrom: b, pair: [bc, ac] };
+      var other = same(a, st.plan.base) ? b : same(b, st.plan.base) ? a : null;
+      return { err: other ? other + ' already joins to ' + joinOf(other).from + '. To join it here instead, click one of its lines and take its matches away first.'
+        : 'Both tables already join to other tables. To join ' + b + ' here instead, click one of its lines and take its matches away first.' };
     }
-    // a card dropped from its join (its line deleted): it stays on the map, not joined, until it is joined again or removed
-    function unjoin(t) {
-      var j = joinOf(t);
-      if (!j) return;
-      j.from = ''; j.on = [];
-      orderJoins();
-      st.joinEdit = null; st.joinOpts = {};
-      st.msg = t + ' is not joined to anything now: drag from one of its edge dots onto a table, or remove it.';
-      changed(true, 'Removed the join of ' + t);
+    function isMatched(j, pair) {
+      if (!j) return false;
+      return linePairs(j).some(function (lp) { return same(lp.p[0], pair[0]) && same(lp.p[1], pair[1]); }) || hasPair(j, pair);
     }
-    function cardAt(cx, cy) {
-      var el = document.elementFromPoint(cx, cy), card = el && el.closest ? el.closest('article[data-table]') : null;
-      return card && canvasEl && canvasEl.contains(card) ? card.getAttribute('data-table') : null;
-    }
-    // mode 'line': a join line was grabbed (src = its table, which will hang off the table dropped on); mode 'card': a dot on a
-    // card's edge (src = that card). sx, sy: where the new line starts (the edge that stays)
-    function linkStart(e, name, mode, sx, sy) {
-      if (!canvasEl || isLive() || (mode === 'line' && !joinOf(name))) return;
-      e.preventDefault(); e.stopPropagation();
-      link = { src: name, mode: mode, sx: sx, sy: sy, el: e.currentTarget, best: {}, over: null, line: null, tip: null };
-      try { e.currentTarget.setPointerCapture(e.pointerId); } catch (x) { }
-      if (mode === 'line') showLineOf(name, false);
-      var others = tables().filter(function (t) { return !same(t, name); });
-      Promise.resolve(api.joins([name].concat(others))).then(function (pairs) {
-        if (!link || !same(link.src, name)) return;
-        (pairs || []).forEach(function (p) {
-          var mine = same(p.a, name) ? 'a' : same(p.b, name) ? 'b' : null;
-          if (!mine) return;
-          var other = mine === 'a' ? p.b : p.a;
-          (p.options || []).forEach(function (o) {
-            var rank = (o.source === 'FK' ? 3000000 : o.source === 'VIEW' ? 2000000 : 1000000) + (o.evidence || 0), k = String(other).toUpperCase(), cur = link.best[k];
-            // pairs [the dropped-on table's column, the dragged table's]: a document number brings all its parts (9 Dec 2026)
-            if (!cur || rank > cur.rank) link.best[k] = { rank: rank, pairs: optPairs(o, mine === 'a'), doc: !!o.doc };
-          });
+    // the fields on the other cards that make a good match for t.c: 'known' (a join other views use) or 'same' (the same name)
+    function matchesFor(t, c) {
+      var out = {};
+      tables().forEach(function (o) {
+        if (same(o, t)) return;
+        var cd = st.cards[o.toUpperCase()];
+        ((cd && cd.columns) || []).forEach(function (k) { if (same(k.name, c)) out[o.toUpperCase() + '|' + k.name.toUpperCase()] = 'same'; });
+        var p = st.pairOpts[t.toUpperCase() + '|' + o.toUpperCase()] || st.pairOpts[o.toUpperCase() + '|' + t.toUpperCase()];
+        if (!p) return;
+        var mine = same(p.a, t) ? 'a' : 'b';
+        (p.options || []).forEach(function (op) {
+          optPairs(op, mine === 'a').forEach(function (pr) { if (same(pr[1], c)) out[o.toUpperCase() + '|' + String(pr[0]).toUpperCase()] = 'known'; });
         });
-        paintTargets();
-      }, function () { });
-      paintTargets();
-      linkMove(e);
+      });
+      return out;
     }
-    function linkMove(e) {
-      if (!link || !canvasEl) return;
-      var r = canvasEl.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, dx = x - link.sx, dy = y - link.sy;
-      if (!link.line) {
-        link.line = h('div', { 'aria-hidden': 'true', class: 'vbm-link-line', style: { position: 'absolute', zIndex: '12', height: '0', borderTop: '2px dashed ' + PURPLE, transformOrigin: '0 0', pointerEvents: 'none' } });
-        link.tip = h('div', { class: 'vbm-link-tip', role: 'status', style: { position: 'absolute', zIndex: '13', pointerEvents: 'none', padding: '4px 8px', borderRadius: '6px', background: INK, color: '#FFFFFF',
+    function fieldAt(cx, cy) {
+      var el = document.elementFromPoint(cx, cy), card = el && el.closest ? el.closest('article[data-table]') : null;
+      if (!card || !canvasEl || !canvasEl.contains(card)) return null;
+      var row = el.closest('label[data-name]');
+      return { t: card.getAttribute('data-table'), c: row ? row.getAttribute('data-name') : null };
+    }
+    function fieldTip(over) {
+      if (!over || !over.c || same(over.t, fl.t)) return 'Drop on a field in another table - empty space cancels';
+      var pl = pairPlan(fl.t, fl.c, over.t, over.c);
+      if (pl.err) return 'Both tables already join to other tables';
+      var words = aliasOf(fl.t) + '.' + fl.c + ' = ' + aliasOf(over.t) + '.' + over.c;
+      if (companyOnly(pl) && !hasLine(pl)) return same(pl.pair[0], pl.pair[1]) ? pairWords(pl.pair) + ' comes by itself - drag the field that links the tables'
+        : 'The program matches the company - drag the field that links the tables';
+      if (!pl.newFrom && isMatched(pl.j, pl.pair)) return 'Already matched: ' + words;
+      var a = docSplit(fl.c), b = docSplit(over.c);
+      if (a && b && a.part === b.part && hasDocSet(fl.t, a.prefix) && hasDocSet(over.t, b.prefix))
+        return 'Match ' + words + ' - the rest of the document number comes with it';
+      return 'Match ' + words;
+    }
+    function fieldStart(e, t, c) {
+      if (!canvasEl || isLive()) return;
+      e.preventDefault(); e.stopPropagation();
+      // the good matches light up - not the ones where a drop does nothing: already matched, a company field onto a company field, or
+      // two tables that both join elsewhere already (17 Dec 2026: COMP_CODE lit up, inviting a drop that did nothing)
+      var m = matchesFor(t, c), glow = Object.keys(m).map(function (k) { var s = k.split('|'); return [canon(s[0]), s[1]]; }).filter(function (tc) {
+        var pl = pairPlan(t, c, tc[0], tc[1]);
+        return !pl.err && !(companyOnly(pl) || (!pl.newFrom && isMatched(pl.j, pl.pair)));
+      });
+      fl = { t: t, c: c, el: e.currentTarget, over: null, line: null, tip: null, glow: glow };
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch (x) { }
+      hideHover(true);
+      if (st.joinEdit !== null) { st.joinEdit = null; drawLines(); }
+      rowClass('vbm-row-glow', fl.glow);
+      rowClass('vbm-row-sel', [[t, c]]);
+      fieldMove(e);
+    }
+    function fieldMove(e) {
+      if (!fl || !canvasEl) return;
+      var r = canvasEl.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      var a = rowAnchor(fl.t, fl.c), sx = x < a.x + a.w / 2 ? a.x : a.x + a.w, sy = a.y, dx = x - sx, dy = y - sy;
+      if (!fl.line) {
+        fl.line = h('div', { 'aria-hidden': 'true', class: 'vbm-link-line', style: { position: 'absolute', zIndex: '12', height: '0', borderTop: '2px dashed ' + PURPLE, transformOrigin: '0 0', pointerEvents: 'none' } });
+        fl.tip = h('div', { class: 'vbm-link-tip', role: 'status', style: { position: 'absolute', zIndex: '13', pointerEvents: 'none', padding: '4px 8px', borderRadius: '6px', background: INK, color: '#FFFFFF',
           fontSize: '11.5px', whiteSpace: 'nowrap', boxShadow: '0 4px 12px rgba(0,0,0,0.18)' } });
-        canvasEl.appendChild(link.line); canvasEl.appendChild(link.tip);
+        canvasEl.appendChild(fl.line); canvasEl.appendChild(fl.tip);
       }
-      link.line.style.left = link.sx + 'px'; link.line.style.top = link.sy + 'px';
-      link.line.style.width = Math.round(Math.sqrt(dx * dx + dy * dy)) + 'px';
-      link.line.style.transform = 'rotate(' + (Math.atan2(dy, dx) * 180 / Math.PI) + 'deg)';
-      var hit = cardAt(e.clientX, e.clientY);
-      if (!same(hit || '', link.over || '')) { link.over = hit; paintTargets(); }
-      link.tip.textContent = tipText(link.over);
+      fl.line.style.left = sx + 'px'; fl.line.style.top = sy + 'px';
+      fl.line.style.width = Math.round(Math.sqrt(dx * dx + dy * dy)) + 'px';
+      fl.line.style.transform = 'rotate(' + (Math.atan2(dy, dx) * 180 / Math.PI) + 'deg)';
+      var hit = fieldAt(e.clientX, e.clientY), key = hit && hit.c ? hit.t + '|' + hit.c : '';
+      if (key !== (fl.over ? fl.over.t + '|' + fl.over.c : '')) {
+        fl.over = hit && hit.c ? hit : null;
+        rowClass('vbm-row-over', fl.over && !same(fl.over.t, fl.t) ? [[fl.over.t, fl.over.c]] : []);
+      }
+      fl.tip.textContent = fieldTip(hit);
       // beside the pointer, on whichever side keeps it inside the visible map
-      var mb = mapBox.getBoundingClientRect(), tw = link.tip.offsetWidth || 0, th = link.tip.offsetHeight || 0;
-      link.tip.style.left = Math.round(x + 14 + tw > mb.right - r.left - 8 ? x - 14 - tw : x + 14) + 'px';
-      link.tip.style.top = Math.round(y + 16 + th > mb.bottom - r.top - 8 ? y - 16 - th : y + 16) + 'px';
+      var mb = mapBox.getBoundingClientRect(), tw = fl.tip.offsetWidth || 0, th = fl.tip.offsetHeight || 0;
+      fl.tip.style.left = Math.round(x + 14 + tw > mb.right - r.left - 8 ? x - 14 - tw : x + 14) + 'px';
+      fl.tip.style.top = Math.round(y + 16 + th > mb.bottom - r.top - 8 ? y - 16 - th : y + 16) + 'px';
     }
-    function linkEnd(e) {
-      if (!link) return;
-      var l = link, target = e.type === 'pointercancel' ? null : cardAt(e.clientX, e.clientY);
-      var state = target ? linkState(target) : null, pj = target ? planned(l, target) : null, b = target ? l.best[target.toUpperCase()] : null;
-      try { l.el.releasePointerCapture(e.pointerId); } catch (x) { }
-      link = null;
-      if (l.line && l.line.parentNode) l.line.parentNode.removeChild(l.line);
-      if (l.tip && l.tip.parentNode) l.tip.parentNode.removeChild(l.tip);
-      paintTargets();
-      var j = pj ? joinOf(pj.child) : null;
-      if (!target || same(target, l.src) || !j || (state !== 'no' && same(j.from, pj.parent))) { drawLines(); return; }   // the map, itself, or where it was
-      if (state === 'no') {
-        st.msg = same(pj.child, st.plan.base) ? 'The first table cannot join to another one.' : pj.parent + ' joins through ' + pj.child + ', so ' + pj.child + ' cannot join to it.';
-        render(); return;
-      }
-      j.from = canon(pj.parent);
-      j.on = b ? b.pairs.map(function (p) { return same(pj.child, l.src) ? [p[0], p[1]] : [p[1], p[0]]; }) : [];
-      orderJoins();
-      st.joinEdit = null; st.joinOpts = {};
-      st.msg = b ? '' : 'No known join between ' + j.from + ' and ' + pj.child + ': click its join line to pick the matching columns.';
-      changed(true, 'Joined ' + pj.child + ' to ' + j.from);
+    function fieldEnd(e) {
+      if (!fl) return;
+      var f = fl, hit = e.type === 'pointercancel' ? null : fieldAt(e.clientX, e.clientY);
+      try { f.el.releasePointerCapture(e.pointerId); } catch (x) { }
+      cancelField();
+      if (!hit || !hit.c || same(hit.t, f.t)) { drawLines(); return; }
+      matchFields(f.t, f.c, canon(hit.t), hit.c);
     }
-    // a join line's grab handles (the see-through strip over it, the dot at its start); sx, sy: the end that stays
-    function lineGrip(t, sx, sy, style) {
-      return h('span', { 'data-link-grip': t, 'data-line-of': t, role: 'button', 'aria-label': 'Join ' + t + ' to another table', title: 'Drag this line onto another table to join ' + t + ' to it',
-        onPointerdown: function (e) { linkStart(e, t, 'line', sx, sy); }, onPointermove: linkMove, onPointerup: linkEnd, onPointercancel: linkEnd,
-        style: Object.assign({ cursor: 'grab', touchAction: 'none', userSelect: 'none' }, style) });
+    // a field drag ends without a match: its dashed line, its hint and the lit fields go (also when the map is drawn again in the
+    // middle of it - a drag left open kept the lines' hover and clicks off; 17 Dec 2026, review)
+    function cancelField() {
+      var f = fl;
+      fl = null;
+      if (!f) return;
+      if (f.line && f.line.parentNode) f.line.parentNode.removeChild(f.line);
+      if (f.tip && f.tip.parentNode) f.tip.parentNode.removeChild(f.tip);
+      rowClass('vbm-row-glow', []); rowClass('vbm-row-over', []); rowClass('vbm-row-sel', []);
     }
-    // a dot on a card's edge: drag it onto another table to join the two
-    function cardDot(name, side, x, y) {
-      var dot = h('span', { 'data-card-dot': name, 'data-side': side, role: 'button', 'aria-label': 'Join ' + name + ' with another table (' + ({ T: 'top', R: 'right', B: 'bottom', L: 'left' })[side] + ' edge)',
-        title: same(name, st.plan.base) ? 'Drag onto another table to join it to ' + name : 'Drag onto another table to join ' + name + ' to it',
-        onPointerdown: function (e) { linkStart(e, name, 'card', x, y); }, onPointermove: linkMove, onPointerup: linkEnd, onPointercancel: linkEnd,
-        style: { position: 'absolute', left: Math.round(x - 6) + 'px', top: Math.round(y - 6) + 'px', zIndex: '6', width: '12px', height: '12px', boxSizing: 'border-box', borderRadius: '50%',
-          background: '#FFFFFF', border: '2px solid ' + PURPLE, cursor: 'crosshair', touchAction: 'none', opacity: '0', transition: 'opacity 0.12s' } });
-      dot.addEventListener('pointerenter', function () { showDots(name, true); });
-      dot.addEventListener('pointerleave', function () { showDots(name, false); });
-      return dot;
+    // the words for a pair: "COMP_CODE", or "ORG_UNIT = ORG_UNIT_CODE"
+    function pairWords(p) { return same(p[0], p[1]) ? p[0] : p[0] + ' = ' + p[1]; }
+    // a drop of a company field onto a company field (COMP_CODE = COMP_CODE, COMP_CODE = REF_COMP_CODE...): that is no join - it would
+    // pair every row with every row of the same company - and the program matches the company by itself: COMP_CODE with the first
+    // real field (17 Dec 2026, the user: "go back to the old rule"), REF_COMP_CODE with the document number it belongs to
+    function companyOnly(pl) { return !!pl && !!pl.j && companyPair(pl.pair); }
+    // the drop's pair is a line on the map already (a joined table's COMP_CODE line): "matched already" rather than "comes by itself"
+    function hasLine(pl) { return !pl.newFrom && linePairs(pl.j).some(function (lp) { return same(lp.p[0], pl.pair[0]) && same(lp.p[1], pl.pair[1]); }); }
+    function companyWords(p) {
+      return same(p[0], p[1]) ? pairWords(p) + ' comes by itself after you match the field that links the tables. Drag that field instead (a code or a number).'
+        : pairWords(p) + ' is no join on its own: the program matches the company by itself (REF_COMP_CODE comes with its document number). Drag the field that links the tables instead (a code or a number).';
+    }
+    function matchFields(a, ac, b, bc) {
+      var pl = pairPlan(a, ac, b, bc);
+      if (pl.err) { toast(pl.err); drawLines(); return; }
+      // nothing is saved: a table is joined by the field that links it, and the company comes with that field
+      if (companyOnly(pl) && !hasLine(pl)) { toast(companyWords(pl.pair)); drawLines(); return; }
+      if (!pl.newFrom && isMatched(pl.j, pl.pair)) { toast(pairWords(pl.pair) + ' is matched already.'); drawLines(); return; }
+      var fromT = pl.newFrom ? canon(pl.newFrom) : parentOf(pl.j);
+      var add = withDocParts(fromT, pl.j.table, [pl.pair]);
+      if (pl.newFrom) { pl.j.from = fromT; pl.j.on = []; orderJoins(); }
+      else if (!pl.j.from) { pl.j.from = fromT; orderJoins(); }   // a table with no "from" yet joins the table it was matched to
+      var fresh = add.filter(function (q) { return !hasPair(pl.j, q) && !isMatched(pl.j, q); });
+      if (!fresh.length) { drawLines(); return; }
+      pl.j.on = (pl.j.on || []).concat(fresh.map(function (q) { return [q[0], q[1]]; }));
+      st.msg = ''; st.joinEdit = null; st.joinOpts = {};
+      changed(true, 'Matched ' + aliasOf(pl.j.from) + '.' + pl.pair[0] + ' = ' + aliasOf(pl.j.table) + '.' + pl.pair[1]);
+      var more = fresh.filter(function (q) { return !(same(q[0], pl.pair[0]) && same(q[1], pl.pair[1])); });
+      if (more.length) toast(pl.j.table + ' is now also matched on ' + more.map(function (q) { return q[0] === q[1] ? q[0] : q[0] + ' = ' + q[1]; }).join(' and ') + ': one document number goes together.');
+    }
+    // a part of a document number added (by a drag or in the join box) brings the other parts - and for a number reached through REF_
+    // fields its company match - when both tables have the whole number (17 Dec 2026, the user's pick: "all 3 come")
+    function withDocParts(fromT, toT, pairs) {
+      var out = pairs.map(function (q) { return [q[0], q[1]]; });
+      var has = function (q) { return out.some(function (o) { return same(o[0], q[0]) && same(o[1], q[1]); }); };
+      pairs.forEach(function (q) {
+        var da = docSplit(q[0]), db = docSplit(q[1]);
+        if (!da || !db || da.part !== db.part || !hasDocSet(fromT, da.prefix) || !hasDocSet(toT, db.prefix)) return;
+        DOC_PARTS.forEach(function (x) { var n = [da.prefix + x, db.prefix + x]; if (!has(n)) out.push(n); });
+        var co = [da.prefix + 'COMP_CODE', db.prefix + 'COMP_CODE'];
+        if ((da.prefix || db.prefix) && colCard(fromT, co[0]) && colCard(toT, co[1]) && !has(co)) out.unshift(co);
+      });
+      return out;
+    }
+    // take one matched pair away, in the join box (17 Dec 2026, the user: "in SSMS I can delete one by one" - a part of the document
+    // number too, and the message says rows can repeat). When nothing but the company is left, the table is not joined any more: its
+    // lines go (COMP_CODE too), its card says NOT JOINED, and its join box stays open to add a pair (Undo brings the lines back)
+    function removePair(j, p, kind) {
+      var words = p[0] + ' = ' + p[1];
+      j.on = (j.on || []).filter(function (o) { return !(same(o[0], p[0]) && same(o[1], p[1])); });
+      // the last part of a number reached through REF_ fields: its company match (REF_COMP_CODE = COMP_CODE) goes with it - left
+      // alone it would join on the company only (17 Dec 2026, review)
+      var da = docSplit(p[0]), db = docSplit(p[1]);
+      if (da && db && (da.prefix || db.prefix) && !j.on.some(function (o) { var a = docSplit(o[0]), b = docSplit(o[1]); return a && b && a.prefix === da.prefix && b.prefix === db.prefix; }))
+        j.on = j.on.filter(function (o) { return !(same(o[0], da.prefix + 'COMP_CODE') && same(o[1], db.prefix + 'COMP_CODE')); });
+      changed(true, 'Join with ' + j.table + ': took away ' + words);
+      if (!isJoined(j)) toast('Took away ' + words + '. Nothing else is matched, so ' + j.table + ' is not joined now.', true);
+      else if (kind === 'doc') toast('Took away ' + words + '. The document number is not whole now, so rows can repeat.', true);
     }
 
     // ---- drag a card by its header (pointer captured; the lines follow every frame)
     function dragStart(e, name) {
-      if (e.target.closest && (e.target.closest('button') || e.target.closest('[data-link-grip]'))) return;
+      if (e.target.closest && e.target.closest('button')) return;
+      hideHover(true);
       var p = pos(name);
       drag = { name: name, ox: e.clientX - p.x, oy: e.clientY - p.y, raf: 0, nx: p.x, ny: p.y, el: e.currentTarget.parentNode };
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch (x) { }
@@ -993,13 +1123,17 @@
       // typing in "+ Add table" while the map is drawn again: the box keeps the focus and the caret
       var act = document.activeElement, addFocus = act && act.classList && act.classList.contains('vbm-add-q') && mapBox.contains(act)
         ? { s: act.selectionStart, e: act.selectionEnd } : null;
+      // drawn again in the middle of a drag (the check came back, AI Pal's draft): the drag ends here - what it holds is drawn anew
+      cancelField();
+      if (drag) { if (drag.raf) cancelAnimationFrame(drag.raf); drag = null; }
+      var keyPlace = focusPlace();                           // the keyboard's place among the lines and the join box
       mapBox.innerHTML = '';
       // above the message over the map (7): the "+ Add table" box that opens from this bar is never covered by it
       var bar = h('div', { style: { position: 'sticky', top: '0', left: '0', zIndex: '8', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', padding: '8px 10px', background: 'rgba(255,255,255,0.94)', borderBottom: '1px solid #EEF0F5' } },
         h('span', { style: { fontSize: '13px', fontWeight: '700', color: INK } }, 'Map'),
         h('span', { class: 'vbm-map-hint', style: { fontSize: '12px', color: MUTED } }, isLive() ? 'Live: this view is in the database and in Adhoc Query. The design cannot change here; the cards can still be moved. Its filter boxes can change on the Columns tab.' +
             (typeof api.unpublish === 'function' ? ' To change more, Unpublish it (top right).' : '')
-          : st.plan.base ? tables().length + ' table' + (tables().length === 1 ? '' : 's') + ' - drag a card by its title; drag a join line, or a dot on a card\'s edge, onto another table to join them' : 'Start with a table: + Add table, or ask AI Pal'),
+          : st.plan.base ? tables().length + ' table' + (tables().length === 1 ? '' : 's') + ' - drag a card by its title; drag a field\'s dot onto a field in another table to match them; click a line to change its join' : 'Start with a table: + Add table, or ask AI Pal'),
         h('span', { style: { flex: '1' } }),
         st.msg ? h('span', { role: 'status', style: { fontSize: '12px', color: '#6B4F00', background: AMBER_BG, padding: '3px 8px', borderRadius: '4px' } }, st.msg) : null,
         // AI Pal was closed (or is not beside the map yet): one press brings it back
@@ -1014,7 +1148,8 @@
       if (addFocus) { var q2 = mapBox.querySelector('.vbm-add-q'); if (q2) { q2.focus(); try { q2.setSelectionRange(addFocus.s, addFocus.e); } catch (x) { } } }
 
       var w = 0, hgt = 0;
-      tables().forEach(function (t, i) { var p = pos(t, i); w = Math.max(w, p.x + CARD_W + 40); hgt = Math.max(hgt, p.y + cardHeight(t) + 60); });
+      // room under the lowest card for the key in the corner: scrolled to the end, nothing is under the key (17 Dec 2026, review)
+      tables().forEach(function (t, i) { var p = pos(t, i); w = Math.max(w, p.x + CARD_W + 40); hgt = Math.max(hgt, p.y + cardHeight(t) + 160); });
       var canvas = h('div', { style: { position: 'relative', minWidth: Math.max(w, 600) + 'px', minHeight: Math.max(hgt, 520) + 'px' } });
       if (st.drawing) {
         // drawn in one go: while the cards are being read there is only this line, never half-made cards
@@ -1033,7 +1168,7 @@
                                    : 'Ask AI Pal for the view you need and press Open on the map under its draft.'),
           h('div', { style: { marginTop: '2px' } }, 'Or press + Add table: good places to start show straight away.')));
       }
-      linesLayer = h('div', { 'aria-hidden': 'true', style: { position: 'absolute', left: '0', top: '0', right: '0', bottom: '0', pointerEvents: 'none' } });
+      linesLayer = h('div', { style: { position: 'absolute', left: '0', top: '0', right: '0', bottom: '0', pointerEvents: 'none' } });
       pillsLayer = h('div', { style: { position: 'absolute', left: '0', top: '0' } });
       canvasEl = canvas;
       canvas.appendChild(linesLayer);
@@ -1050,7 +1185,48 @@
       fadeLines = fresh.length ? { names: fresh, delay: fresh.length * 90 + 120 } : null;
       drawLines();
       fadeLines = null;
+      focusBack(keyPlace);
+      loadPairOpts();
+      if (st.plan.base) { mapBox.appendChild(keyBox()); placeKey(); }   // the key in the map's corner (17 Dec 2026)
       lockDom(mapBox);                                       // a live design: the map's controls are off (7 Dec 2026)
+    }
+
+    // the key (17 Dec 2026, the user's pick: a small box in the map's corner): what the circle on every line and a bold field name
+    // mean. It stays in the visible bottom-left corner of the map while the map scrolls or changes size
+    function keyBox() {
+      var icon = function (type) {
+        var s = vennIcon(type);
+        return h('span', { style: { display: 'inline-flex', justifyContent: 'center', width: '24px', flexShrink: '0' } }, s);
+      };
+      var row = function (mark, name, words) {
+        return h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' } }, mark, h('span', null, h('b', null, name), words));
+      };
+      // clicks go through it to whatever is under it (a card's "+ more columns", a line)
+      return h('div', { class: 'vbm-key', role: 'note', 'aria-label': 'Key to the map', style: { position: 'absolute', left: '10px', top: '0', zIndex: '6', pointerEvents: 'none',
+          display: 'flex', flexDirection: 'column', gap: '3px', padding: '6px 10px 6px 6px', background: 'rgba(255,255,255,0.96)', border: '1px solid ' + LINE,
+          borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', fontSize: '11.5px', color: INK } },
+        row(icon('LEFT'), 'LEFT JOIN', ': every row of the table on the filled side'),
+        row(icon('INNER'), 'INNER JOIN', ': only the rows found in both tables'),
+        row(h('span', { class: 'vbm-key-name', 'aria-hidden': 'true', style: { width: '24px', flexShrink: '0', textAlign: 'center', fontFamily: "Consolas, 'Courier New', monospace",
+          fontSize: '11.5px', fontWeight: '700' } }, 'ABC'), 'Bold name', ': a key field'));
+    }
+    // the map grows with its tables, so the page may scroll rather than the map: the key sits 10 px above the lower of the map's bottom
+    // and the window's bottom, and follows any scroll (the map's own, the page's) and any change of size
+    // (the listeners and the watcher are let go in destroy: the screen makes a new map on every drawing)
+    var keyRaf = 0, keyLater = null, keyWatch = null;
+    function placeKey() {
+      if (!keyLater) {
+        keyLater = function () { if (!keyRaf && !dead) keyRaf = requestAnimationFrame(function () { keyRaf = 0; placeKey(); }); };
+        document.addEventListener('scroll', keyLater, true);
+        window.addEventListener('resize', keyLater);
+        if (window.ResizeObserver) { keyWatch = new ResizeObserver(keyLater); keyWatch.observe(mapBox); }
+      }
+      var k = mapBox.querySelector('.vbm-key');
+      if (!k) return;
+      var r = mapBox.getBoundingClientRect(), inTop = r.top + mapBox.clientTop;
+      var seen = Math.min(inTop + mapBox.clientHeight, window.innerHeight || document.documentElement.clientHeight);
+      k.style.left = (mapBox.scrollLeft + 10) + 'px';
+      k.style.top = Math.max(0, mapBox.scrollTop + (seen - inTop) - k.offsetHeight - 10) + 'px';
     }
 
     // "+ Add table" (4 Dec 2026, the user's ask): what joins to the map shows as soon as the box opens (an empty map: good places to
@@ -1199,16 +1375,19 @@
     var toastTimer = 0;
     function toast(text, withUndo) {
       clearTimeout(toastTimer);
-      st.toast = text ? { text: String(text), undo: !!withUndo } : null;
+      // at: the draft the message is about - its Undo takes back that change only, so it goes once another draft comes (17 Dec 2026, review)
+      st.toast = text ? { text: String(text), undo: !!withUndo, at: st.versions.length } : null;
       renderToast();
       if (st.toast) toastTimer = setTimeout(function () { st.toast = null; renderToast(); }, withUndo ? 9000 : 6000);
     }
+    function toastUndo() { return !!st.toast && st.toast.undo && st.versions.length > 1 && st.versions.length === st.toast.at; }
     function renderToast() {
       toastWrap.innerHTML = '';
       if (!st.toast) return;
+      st.toast.shown = toastUndo();
       var box = h('div', { class: 'vbm-in vbm-toast', role: 'status', style: { pointerEvents: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', maxWidth: 'calc(100% - 20px)', boxSizing: 'border-box', marginTop: '4px', padding: '6px 6px 6px 14px', borderRadius: '8px', background: INK, color: '#FFFFFF', fontSize: '12.5px', boxShadow: '0 6px 18px rgba(0,0,0,0.18)' } },
         h('span', null, st.toast.text));
-      if (st.toast.undo && st.versions.length > 1)
+      if (st.toast.shown)
         box.appendChild(btn('Undo', function () { undo(); toast('Back to Draft ' + st.versions.length + '.'); },
           { label: 'Undo the change', style: { height: '26px', border: '1px solid rgba(255,255,255,0.7)', background: 'transparent', color: '#FFFFFF' } }));
       var x = btn('×', function () { toast(null); }, { label: 'Close the message', style: { width: '26px', height: '26px', padding: '0', border: 'none', background: 'transparent', color: '#FFFFFF', fontSize: '16px' } });
@@ -1219,7 +1398,7 @@
 
     function cardEl(name) {
       var cd = st.cards[name.toUpperCase()] || { name: name, columns: [] };
-      var p = pos(name), isBase = same(name, st.plan.base), jn = joinOf(name), unjoined = !isBase && !!jn && !jn.from;
+      var p = pos(name), isBase = same(name, st.plan.base), jn = joinOf(name), unjoined = !isBase && !!jn && !isJoined(jn);   // no field matched = not joined (17 Dec 2026)
       var head = h('div', { title: 'Drag to move this table', style: { display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 8px', height: HEAD_H + 'px', boxSizing: 'border-box', borderBottom: '1px solid #EEF0F5', background: '#F7F3FA', cursor: 'grab', touchAction: 'none' },
         onPointerdown: function (e) { dragStart(e, name); }, onPointermove: dragMove, onPointerup: dragEnd, onPointercancel: dragEnd },
         h('span', { style: { flexShrink: '0', width: '22px', height: '22px', display: 'grid', placeItems: 'center', borderRadius: '50%', background: PURPLE, color: '#FFFFFF', fontSize: '11px', fontWeight: '700' } }, aliasOf(name)),
@@ -1227,148 +1406,340 @@
           mono(cd.name, { fontWeight: '700', color: INK, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
           h('span', { style: { fontSize: '11px', color: cd.stale ? RED : MUTED, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, cd.stale ? cd.age : (cd.purpose || (cd.caption || '').toLowerCase()))),
         h('span', { style: { flexShrink: '0', padding: '1px 6px', borderRadius: '4px', background: cd.secure ? '#E7F5EC' : '#EEF0F5', color: cd.secure ? '#2F6F3E' : MUTED, fontSize: '10px', fontWeight: '700' } }, cd.secure ? 'SECURE' : (cd.type || '').toUpperCase()),
-        unjoined ? h('span', { title: 'Not joined to any table: drag from one of its edge dots onto a table', style: { flexShrink: '0', padding: '1px 6px', borderRadius: '4px', background: '#FDECEA', color: RED, fontSize: '10px', fontWeight: '700' } }, 'NOT JOINED') : null,
+        unjoined ? h('span', { class: 'vbm-unjoined', title: 'Not joined to any table: drag a field\'s dot onto a field in another table',
+          style: { flexShrink: '0', padding: '1px 6px', borderRadius: '4px', background: '#FDECEA', color: RED, fontSize: '10px', fontWeight: '700', whiteSpace: 'nowrap' } }, 'NOT JOINED') : null,
         btn('×', function () { removeTable(name); }, { label: 'Remove ' + name, title: isBase ? 'Remove (the first table goes last)' : 'Remove from the view', style: { width: '24px', height: '24px', padding: '0', border: 'none', background: 'transparent', fontSize: '16px', color: MUTED } }));
-      var cols = (cd.columns || []).slice();
-      cols.sort(function (a, b) {
-        var sa = isSelected(name, a.name) ? 0 : a.key ? 1 : 2, sb = isSelected(name, b.name) ? 0 : b.key ? 1 : 2;
-        return sa - sb;
-      });
+      var ranked = fieldRanks(name), cols = ranked.map(function (x) { return x.k; });
+      var keep = Math.max(SHOW, ranked.filter(function (x) { return x.r < 300; }).length);
       var expanded = !!st.expanded[name];
-      var body = h('div', { style: { maxHeight: expanded ? (14 * ROW_H + 34) + 'px' : 'none', overflow: expanded ? 'auto' : 'hidden' } });
+      // the list scrolled (an opened card): the lines follow their fields
+      var body = h('div', { onScroll: function () { if (!body._raf) body._raf = requestAnimationFrame(function () { body._raf = 0; drawLines(); }); },
+        style: { maxHeight: expanded ? (14 * ROW_H + 34) + 'px' : 'none', overflow: expanded ? 'auto' : 'hidden' } });
       if (expanded && cols.length > SHOW) {
         var f = h('input', { placeholder: 'Find a column', 'aria-label': 'Find a column in ' + name, value: st.expanded[name + ':q'] || '', 'data-vbm-ok': '1',
           style: { width: 'calc(100% - 16px)', margin: '4px 8px', height: '24px', padding: '0 6px', border: '1px solid #E0E0E0', borderRadius: '4px', fontSize: '12px', boxSizing: 'border-box' },
-          onInput: function (e) { st.expanded[name + ':q'] = e.target.value; filterRows(body, e.target.value); } });
+          onInput: function (e) { st.expanded[name + ':q'] = e.target.value; filterRows(body, e.target.value); drawLines(); } });
         body.appendChild(f);
       }
-      var shown = expanded ? cols : cols.slice(0, SHOW);
-      shown.forEach(function (k) {
-        var sel = isSelected(name, k.name);
-        var row = h('label', { 'data-col': (k.name + ' ' + (k.caption || '')).toUpperCase(), title: (k.caption || '') + ' - ' + (k.type || '').toLowerCase() + (k.sens ? ' - sensitive: ' + (k.reason || '') : ''),
-          style: { display: 'flex', alignItems: 'center', gap: '6px', height: ROW_H + 'px', padding: '0 8px', fontSize: '12px', cursor: 'pointer', background: sel ? '#F4EEF8' : 'transparent' } },
-          h('input', { type: 'checkbox', checked: sel, 'aria-label': 'Use ' + k.name, onChange: function () { toggleColumn(name, k.name); } }),
-          mono(k.name, { color: sel ? INK : '#333', fontWeight: sel ? '700' : '400', whiteSpace: 'nowrap' }),
-          h('span', { style: { flex: '1', minWidth: '0', color: MUTED, fontSize: '11px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, k.caption && !same(k.caption, k.name) ? k.caption : ''),
-          k.key ? h('span', { title: 'key column', style: { fontSize: '10px', color: '#8A6D00' } }, 'KEY') : null,
-          k.sens ? h('span', { title: 'sensitive: ' + (k.reason || ''), style: { fontSize: '10px', color: RED, fontWeight: '700' } }, 'LOCK') : null);
-        body.appendChild(row);
-      });
+      var shown = expanded ? cols : cols.slice(0, keep);
+      shown.forEach(function (k) { body.appendChild(rowFor(name, k)); });
       if (expanded && st.expanded[name + ':q']) filterRows(body, st.expanded[name + ':q']);   // keep the column search after a redraw
-      var card = h('article', { 'aria-label': name, 'data-table': name, onPointerenter: function () { if (!link) showDots(name, true); }, onPointerleave: function () { showDots(name, false); },
+      var card = h('article', { 'aria-label': name, 'data-table': name,
         style: { position: 'absolute', left: p.x + 'px', top: p.y + 'px', zIndex: '3', width: CARD_W + 'px', background: '#FFFFFF', border: unjoined ? '1px dashed ' + RED : '1px solid ' + (isBase ? PURPLE : '#DCD3E3'), borderRadius: '8px', boxShadow: '0 2px 8px rgba(59,37,71,0.10)', overflow: 'hidden' } },
         head, body);
-      if (cols.length > SHOW)
+      if (cols.length > keep)
         card.appendChild(h('button', { type: 'button', 'data-vbm-ok': '1', onClick: function () { st.expanded[name] = !expanded; render(); },
           style: { width: '100%', height: MORE_H + 'px', border: 'none', borderTop: '1px solid #EEF0F5', background: '#FAFAFC', color: PURPLE, fontSize: '12px', cursor: 'pointer' } },
-          expanded ? 'Show fewer' : '+ ' + (cols.length - SHOW) + ' more columns'));
+          expanded ? 'Show fewer' : '+ ' + (cols.length - keep) + ' more columns'));
       return card;
+    }
+    // the fields of a card in the order shown, each with its rank (17 Dec 2026, the user): the keys always on top, in the table's order
+    // (a view's: its ROW ID); then a view's link fields (the key of another main table it shows, e.g. EMPE_ID - the user: "keep on top,
+    // no mark"); then the fields with a line (in the lines' order) and the likely matches (a strong known join to another table on the
+    // map), so every line and every likely match has its field on show; then the ticked fields; then the rest. Ranks under 300 stay on
+    // show on a closed card
+    function fieldRanks(name) {
+      var cd = st.cards[(name || '').toUpperCase()] || {}, linked = linkedCols(name), sugg = suggestedCols(name);
+      var rank = function (k) {
+        if (k.key) return 0;
+        if (k.link) return 50;
+        var i = linked.findIndex(function (c) { return same(c, k.name); });
+        if (i >= 0) return 100 + i;
+        var g = sugg.findIndex(function (c) { return same(c, k.name); });
+        if (g >= 0) return 200 + g;
+        return isSelected(name, k.name) ? 300 : 400;
+      };
+      return (cd.columns || []).map(function (k, i) { return { k: k, i: i, r: rank(k) }; }).sort(function (a, b) { return a.r - b.r || a.i - b.i; });
+    }
+    // the key mark (17 Dec 2026, the user's pick): a table's primary key says KEY; a view has no key of its own, so its mark says
+    // ROW ID - the fields that together pick out one row: the key of the main table inside the view (the catalogue's rowIdFrom)
+    function keyMark(name) {
+      var cd = st.cards[(name || '').toUpperCase()] || {};
+      if (!same(cd.type, 'VIEW')) return h('span', { title: 'key column', style: { fontSize: '10px', color: '#8A6D00' } }, 'KEY');
+      var n = (cd.columns || []).filter(function (c) { return c.key; }).length;
+      return h('span', { class: 'vbm-rowid', title: (n > 1 ? 'Together these ' + n + ' fields pick out' : 'This field picks out') + ' one row of ' + name +
+          (cd.rowIdFrom ? ': one ' + cd.rowIdFrom + ' record.' : '.'),
+        style: { fontSize: '10px', color: '#8A6D00', whiteSpace: 'nowrap' } }, 'ROW ID');
+    }
+    // one field of a card: tick box, name, caption, KEY or ROW ID / LOCK, and the dot to drag onto a field in another table (shown
+    // while the pointer is on the field; a press on it never ticks the box)
+    function rowFor(name, k) {
+      var sel = isSelected(name, k.name);
+      var dot = isLive() ? null : h('span', { class: 'vbm-row-dot', role: 'button', tabindex: '-1', 'data-field-dot': name + '.' + k.name,
+        'aria-label': 'Match ' + k.name + ' with a field in another table', title: 'Drag onto a field in another table to match them',
+        onPointerdown: function (e) { fieldStart(e, name, k.name); }, onPointermove: fieldMove, onPointerup: fieldEnd, onPointercancel: fieldEnd,
+        onClick: function (e) { e.preventDefault(); e.stopPropagation(); },
+        style: { flexShrink: '0', width: '12px', height: '12px', marginLeft: '2px', boxSizing: 'border-box', borderRadius: '50%', background: '#FFFFFF', border: '2px solid ' + PURPLE, cursor: 'crosshair', touchAction: 'none' } });
+      return h('label', { class: 'vbm-row', 'data-name': k.name, 'data-col': (k.name + ' ' + (k.caption || '')).toUpperCase(), title: (k.caption || '') + ' - ' + (k.type || '').toLowerCase() + (k.sens ? ' - sensitive: ' + (k.reason || '') : ''),
+        style: { display: 'flex', alignItems: 'center', gap: '6px', height: ROW_H + 'px', padding: '0 6px 0 8px', fontSize: '12px', cursor: 'pointer', background: sel ? '#F4EEF8' : 'transparent' } },
+        h('input', { type: 'checkbox', checked: sel, 'aria-label': 'Use ' + k.name, onChange: function () { toggleColumn(name, k.name); } }),
+        // bold = a key field only (17 Dec 2026, the user's pick), a little heavier than the font's bold (vbm-key-name); a ticked field
+        // keeps its tick box and light purple row
+        // a long name is cut with "..." (its full name on hover) so the dot stays on the card (17 Dec 2026, review)
+        h('span', { class: k.key ? 'vbm-key-name' : null, title: k.name.length > 22 ? k.name : null, style: { fontFamily: "Consolas, 'Courier New', monospace", fontSize: '11.5px', color: sel || k.key ? INK : '#333',
+          fontWeight: k.key ? '700' : '400', whiteSpace: 'nowrap', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis' } }, k.name),
+        h('span', { style: { flex: '1', minWidth: '0', color: MUTED, fontSize: '11px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, k.caption && !same(k.caption, k.name) ? k.caption : ''),
+        k.key ? keyMark(name) : null,
+        k.sens ? h('span', { title: 'sensitive: ' + (k.reason || ''), style: { fontSize: '10px', color: RED, fontWeight: '700' } }, 'LOCK') : null,
+        dot);
     }
     function filterRows(body, q) {
       q = (q || '').toUpperCase();
       Array.prototype.forEach.call(body.querySelectorAll('label[data-col]'), function (l) { l.style.display = !q || l.getAttribute('data-col').indexOf(q) >= 0 ? 'flex' : 'none'; });
     }
 
-    // join lines (7 Dec 2026: attachment points on the card edges, the user's ask): each line takes the side of each card that
-    // faces the other card - right / left when the cards are mostly apart sideways, else bottom / top - and the lines on one
-    // side of a card spread out instead of meeting in one point (ordered by where the other card is, so they do not cross)
-    function anchor(end) {
-      var p = pos(end.card), hgt = cardHeight(end.card), i = end.slot || 0, n = end.of || 1;
-      if (end.side === 'L' || end.side === 'R')
-        return { x: end.side === 'R' ? p.x + CARD_W : p.x, y: p.y + 24 + (n > 1 ? i * Math.min(ROW_H, Math.max(12, (hgt - 40) / (n - 1))) : 0) };
-      return { x: p.x + CARD_W * (i + 1) / (n + 1), y: end.side === 'B' ? p.y + hgt : p.y };
+    // ---- the lines (17 Dec 2026, the user: "as in SSMS, one line per field"; restarted the same day with the user's picks: the join
+    // box stays - click any line to open it; the join's LEFT/INNER on every line as a small Venn icon; nothing else on the lines). Each matched
+    // pair is a line from the field's row on one card to the field's row on the other, on the cards' facing edges (one card above the
+    // other: both leave on the right and loop round). Looks: elbow (as SSMS), curved, straight. A join's lines are spread a little
+    // apart and ordered so they never cross. Hover a line: its two fields light up and a label says "A.COMP_CODE = B.COMP_CODE".
+    var SVGNS = 'http://www.w3.org/2000/svg';
+    function svgEl(tag, attrs) {
+      var e = document.createElementNS(SVGNS, tag);
+      Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+      return e;
     }
-    function lineEnds() {
-      var ends = [], groups = {};
-      st.plan.joins.forEach(function (j, idx) {
-        if (!j.from || !tables().some(function (t) { return same(t, j.from); })) return;      // not joined (its line was deleted)
-        var a = pos(j.from), b = pos(j.table), ah = cardHeight(j.from), bh = cardHeight(j.table);
-        var dxc = (b.x + CARD_W / 2) - (a.x + CARD_W / 2), dyc = (b.y + bh / 2) - (a.y + ah / 2), horiz = Math.abs(dxc) >= Math.abs(dyc);
-        var sa = horiz ? (dxc >= 0 ? 'R' : 'L') : (dyc >= 0 ? 'B' : 'T'), sb = { R: 'L', L: 'R', B: 'T', T: 'B' }[sa];
-        ends.push({ j: j, idx: idx, horiz: horiz, a: { card: j.from, side: sa }, b: { card: j.table, side: sb } });
-      });
-      ends.forEach(function (e) {
-        [[e.a, e.b], [e.b, e.a]].forEach(function (pq) {
-          var k = pq[0].card.toUpperCase() + '|' + pq[0].side;
-          (groups[k] = groups[k] || []).push({ end: pq[0], other: pq[1] });
-        });
-      });
-      Object.keys(groups).forEach(function (k) {
-        var g = groups[k], side = k.split('|')[1];
-        g.sort(function (u, v) { var pu = pos(u.other.card), pv = pos(v.other.card); return side === 'L' || side === 'R' ? pu.y - pv.y : pu.x - pv.x; });
-        g.forEach(function (it, i) { it.end.slot = i; it.end.of = g.length; });
-      });
-      ends.forEach(function (e) { e.p1 = anchor(e.a); e.p2 = anchor(e.b); });
-      return ends;
+    function sidesFor(a, b) {
+      if (a.x + a.w + 24 <= b.x) return ['R', 'L'];
+      if (b.x + b.w + 24 <= a.x) return ['L', 'R'];
+      return ['R', 'R'];
+    }
+    function pathOf(x1, y1, s1, x2, y2, s2, off, style) {
+      var d1 = s1 === 'R' ? 1 : -1, d2 = s2 === 'R' ? 1 : -1, loop = s1 === s2;
+      if (style === 'straight') return 'M' + x1 + ' ' + y1 + ' L' + x2 + ' ' + y2;
+      if (style === 'curved') {
+        var k = loop ? 46 + off : Math.max(36, Math.abs(x2 - x1) / 2);
+        return 'M' + x1 + ' ' + y1 + ' C' + (x1 + d1 * k) + ' ' + y1 + ' ' + (x2 + d2 * k) + ' ' + y2 + ' ' + x2 + ' ' + y2;
+      }
+      var mx = loop ? Math.max(x1, x2) + 20 + off : (x1 + x2) / 2 + off;
+      if (Math.abs(y2 - y1) < 1) return 'M' + x1 + ' ' + y1 + ' L' + x2 + ' ' + y2;
+      // elbow with small rounded corners
+      var r = Math.min(6, Math.abs(y2 - y1) / 2, Math.abs(mx - x1), Math.abs(x2 - mx) || 6), sy = y2 > y1 ? 1 : -1, sa = mx >= x1 ? 1 : -1, sb = x2 >= mx ? 1 : -1;
+      return 'M' + x1 + ' ' + y1 + ' H' + (mx - sa * r) + ' Q' + mx + ' ' + y1 + ' ' + mx + ' ' + (y1 + sy * r) +
+        ' V' + (y2 - sy * r) + ' Q' + mx + ' ' + y2 + ' ' + (mx + sb * r) + ' ' + y2 + ' H' + x2;
+    }
+    function pointAt(path, t) {
+      try { var len = path.getTotalLength(), pt = path.getPointAtLength(len * t); return { x: pt.x, y: pt.y }; } catch (x) { return null; }
+    }
+    // the hover label of a line: its two fields, beside the pointer
+    var hoverEl = null, hoverKey = '', hoverOff = null, hoverTimer = 0;
+    function hideHover(now) {
+      clearTimeout(hoverTimer);
+      var go = function () {
+        if (hoverEl && hoverEl.parentNode) hoverEl.parentNode.removeChild(hoverEl);
+        hoverEl = null; hoverKey = '';
+        if (hoverOff) { var f = hoverOff; hoverOff = null; f(); }
+      };
+      if (now) go(); else hoverTimer = setTimeout(go, 120);
+    }
+    function showHover(j, from, lp, lit, ev) {
+      if (fl || drag || !pillsLayer || !canvasEl) return;
+      var key = j.table + '|' + lp.p.join('=');
+      clearTimeout(hoverTimer);
+      if (hoverEl && hoverKey === key) { moveHoverLabel(ev); return; }
+      hideHover(true);
+      var words = aliasOf(from) + '.' + lp.p[0] + ' = ' + aliasOf(j.table) + '.' + lp.p[1];
+      hoverEl = h('div', { class: 'vbm-line-hover', 'data-pair': lp.p.join('='), style: { position: 'absolute', left: '0', top: '0', zIndex: '9', pointerEvents: 'none' } },
+        h('div', { class: 'vbm-line-label', style: { position: 'absolute', left: '0', top: '0', padding: '3px 8px', borderRadius: '6px', background: INK, color: '#FFFFFF',
+          fontFamily: "Consolas, 'Courier New', monospace", fontSize: '11.5px', whiteSpace: 'nowrap', boxShadow: '0 4px 12px rgba(0,0,0,0.18)' } },
+          words + (lp.kind === 'company' ? '  ·  always matched' : lp.kind === 'doc' ? '  ·  document number' : '')));
+      hoverKey = key;
+      pillsLayer.appendChild(hoverEl);
+      moveHoverLabel(ev);
+      lit(true); hoverOff = function () { lit(false); };
+    }
+    // the label beside the pointer, kept inside the map
+    function moveHoverLabel(ev) {
+      if (!hoverEl || !ev || !canvasEl) return;
+      var label = hoverEl.querySelector('.vbm-line-label');
+      if (!label) return;
+      var r = canvasEl.getBoundingClientRect(), mb = mapBox.getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top, w = label.offsetWidth || 0, hh = label.offsetHeight || 0;
+      label.style.left = Math.round(px + 14 + w > mb.right - r.left - 8 ? px - 14 - w : px + 14) + 'px';
+      label.style.top = Math.round(py + 16 + hh > mb.bottom - r.top - 8 ? py - 16 - hh : py + 16) + 'px';
+    }
+    // a line's join status (17 Dec 2026, the user's pick): two small circles, A's on A's side of the line - LEFT JOIN fills A's whole
+    // circle (every row of A comes), INNER JOIN only the overlap (only the rows found in both)
+    function vennIcon(type) {
+      var s = svgEl('svg', { width: '18', height: '12', viewBox: '-9 -6 18 12', 'aria-hidden': 'true', focusable: 'false' });
+      s.style.display = 'block'; s.style.overflow = 'visible';
+      s.appendChild(svgEl('circle', { cx: '3', cy: '0', r: '5', fill: '#FFFFFF' }));
+      s.appendChild(svgEl('circle', { cx: '-3', cy: '0', r: '5', fill: type === 'INNER' ? '#FFFFFF' : PURPLE, stroke: PURPLE, 'stroke-width': '1.25', 'data-side': 'A' }));
+      s.appendChild(svgEl('circle', { cx: '3', cy: '0', r: '5', fill: 'none', stroke: PURPLE, 'stroke-width': '1.25', 'data-side': 'B' }));
+      if (type === 'INNER') s.appendChild(svgEl('path', { class: 'vbm-venn-both', d: 'M0 -4 A5 5 0 0 1 0 4 A5 5 0 0 1 0 -4 Z', fill: PURPLE }));
+      return s;
+    }
+    // the icon of one line: a button in the line's middle, turned along the line (A's circle toward A). A click switches the whole
+    // join; only a join's first icon is a Tab stop (they all do the same), and it keeps the focus after the switch
+    function vennBtn(j, from, path, first, fadeIt) {
+      var mid = pointAt(path, 0.5) || { x: 0, y: 0 }, p1 = pointAt(path, 0.47), p2 = pointAt(path, 0.53);
+      var ang = p1 && p2 ? Math.round(Math.atan2(p2.y - p1.y, p2.x - p1.x) * 2 / Math.PI) * 90 : 0;
+      var type = j.type === 'INNER' ? 'INNER' : 'LEFT', next = type === 'INNER' ? 'LEFT' : 'INNER', live = isLive();
+      var b = h('button', { type: 'button', class: 'vbm-venn', 'data-line-of': j.table, 'data-type': type, tabindex: first ? '0' : '-1',
+          'aria-label': (type === 'INNER' ? 'INNER JOIN: only the rows found in both ' + from + ' and ' + j.table : 'LEFT JOIN: every row of ' + from + ', with ' + j.table + ' where it matches') +
+            (live ? '.' : '. Click to switch to ' + next + ' JOIN.'),
+          onClick: function () {
+            j.type = next;
+            changed(true, next + ' JOIN with ' + j.table);
+            var nb = pillsLayer && pillsLayer.querySelector('.vbm-venn[data-line-of="' + j.table + '"]');
+            if (nb) nb.focus({ preventScroll: true });
+          },
+          onPointerenter: function (ev) { showTypeHover(j, from, ev); },
+          onPointermove: function (ev) { moveHoverLabel(ev); },
+          onPointerleave: function () { hideHover(); },
+          // a live design: the icon only shows the join (no hand, no "click to switch"; 17 Dec 2026, review)
+          style: { position: 'absolute', left: Math.round(mid.x) + 'px', top: Math.round(mid.y) + 'px', transform: 'translate(-50%, -50%) rotate(' + ang + 'deg)', zIndex: '5',
+            width: '22px', height: '16px', padding: '0', border: 'none', background: 'transparent', cursor: live ? 'default' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' } },
+        vennIcon(type));
+      if (fadeIt) { b.classList.add('vbm-fade'); b.style.animationDelay = fadeLines.delay + 'ms'; }
+      return b;
+    }
+    // hover an icon: its join in words beside the pointer, and all the join's lines light up (one join: a click switches them all)
+    function showTypeHover(j, from, ev) {
+      if (fl || drag || !pillsLayer || !canvasEl) return;
+      var key = j.table + '|type';
+      clearTimeout(hoverTimer);
+      if (hoverEl && hoverKey === key) { moveHoverLabel(ev); return; }
+      hideHover(true);
+      var a = aliasOf(from), b = aliasOf(j.table);
+      var words = j.type === 'INNER' ? 'INNER JOIN: only the rows found in both ' + a + ' and ' + b : 'LEFT JOIN: every row of ' + a + ', with ' + b + ' where it matches';
+      hoverEl = h('div', { class: 'vbm-line-hover', 'data-pair': 'type', style: { position: 'absolute', left: '0', top: '0', zIndex: '9', pointerEvents: 'none' } },
+        h('div', { class: 'vbm-line-label', style: { position: 'absolute', left: '0', top: '0', padding: '3px 8px', borderRadius: '6px', background: INK, color: '#FFFFFF',
+          fontSize: '11.5px', whiteSpace: 'nowrap', boxShadow: '0 4px 12px rgba(0,0,0,0.18)' } }, words + (isLive() ? '' : '  ·  click to switch')));
+      hoverKey = key;
+      pillsLayer.appendChild(hoverEl);
+      moveHoverLabel(ev);
+      var mine = Array.prototype.filter.call(canvasEl.querySelectorAll('g[data-line-of]'), function (g) { return same(g.getAttribute('data-line-of'), j.table); });
+      mine.forEach(function (g) { g.classList.add('vbm-hot'); });
+      hoverOff = function () { mine.forEach(function (g) { g.classList.remove('vbm-hot'); }); };
     }
     function drawLines() {
       if (!linesLayer) return;
+      hideHover(true);
+      var back = focusPlace();
       linesLayer.innerHTML = ''; pillsLayer.innerHTML = '';
-      lineEnds().forEach(function (e) {
-        var j = e.j, idx = e.idx, horiz = e.horiz, x1 = e.p1.x, y1 = e.p1.y, x2 = e.p2.x, y2 = e.p2.y;
-        var dx = x2 - x1, dy = y2 - y1, len = Math.sqrt(dx * dx + dy * dy), ang = Math.atan2(dy, dx) * 180 / Math.PI;
-        var ok = j.on && j.on.length > 0;
-        var lineEl = h('div', { 'data-line-of': j.table, style: { position: 'absolute', left: x1 + 'px', top: y1 + 'px', width: Math.round(len) + 'px', height: '0', borderTop: '2px ' + (ok ? 'solid ' + PURPLE : 'dashed ' + RED), transform: 'rotate(' + ang + 'deg)', transformOrigin: '0 0', opacity: '0.85' } });
-        var fadeIt = !!fadeLines && fadeLines.names.some(function (n) { return same(n, j.table) || same(n, j.from); });
-        if (fadeIt) { lineEl.classList.add('vbm-line'); lineEl.style.animationDelay = fadeLines.delay + 'ms'; }
-        linesLayer.appendChild(lineEl);
-        var mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
-        // "A.ORG_UNIT =" / "B.ORG_UNIT_CODE": one side per line, so a long name never breaks in the middle. Two pairs or more
-        // besides the company (9 Dec 2026, the user: one line, click it to see them): "on 4 columns" - the join box lists them
-        var text = [], jiL = joinInfo(j), allL = jiL.companies.concat(jiL.pairs);
-        if (ok && jiL.pairs.length >= 2) text.push('on ' + allL.length + ' columns');
-        else if (ok) (jiL.pairs.length ? jiL.pairs : j.on).slice(0, 1).forEach(function (o) {
-          text.push(aliasOf(j.from) + '.' + o[0] + ' =', h('br'), aliasOf(j.table) + '.' + o[1]);
+      var svg = svgEl('svg', { class: 'vbm-fl-svg' });
+      svg.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none';
+      // the lines a keyboard can reach (each join's first one) are buttons; a live design's lines are only a picture
+      if (isLive()) svg.setAttribute('aria-hidden', 'true'); else { svg.setAttribute('role', 'group'); svg.setAttribute('aria-label', 'Join lines'); }
+      linesLayer.appendChild(svg);
+      st.linesSig = linesSig();
+      var selRows = [];
+      st.plan.joins.forEach(function (j, idx) {
+        var lps = linePairs(j);
+        if (!lps.length) return;                             // no field matched: NOT JOINED on its card, no line
+        var from = parentOf(j);                              // the table it hangs off
+        var fadeIt = !!fadeLines && fadeLines.names.some(function (n) { return same(n, j.table) || same(n, from); });
+        var ends = lps.map(function (lp) { return { lp: lp, a: rowAnchor(from, lp.p[0]), b: rowAnchor(j.table, lp.p[1]) }; });
+        var sides = sidesFor(ends[0].a, ends[0].b), loop = sides[0] === sides[1];
+        ends.sort(function (u, v) { return u.a.y - v.a.y || u.b.y - v.b.y; });
+        var n = ends.length, down = ends.reduce(function (s, e) { return s + (e.b.y - e.a.y); }, 0) >= 0;
+        var open = st.joinEdit === idx, paths = [];
+        ends.forEach(function (e, i) {
+          var off = loop ? i * 7 : (down ? ((n - 1) / 2 - i) : (i - (n - 1) / 2)) * 7;
+          var x1 = sides[0] === 'R' ? e.a.x + e.a.w : e.a.x, x2 = sides[1] === 'R' ? e.b.x + e.b.w : e.b.x;
+          var d = pathOf(x1, e.a.y, sides[0], x2, e.b.y, sides[1], off, st.lineStyle);
+          // the line clicked to open the join box stays marked while the box is open
+          var on = open && !!st.joinPair && same(st.joinPair[0], e.lp.p[0]) && same(st.joinPair[1], e.lp.p[1]);
+          var w = on ? '3' : '1.75', op = on ? '1' : e.lp.kind === 'company' ? '0.55' : '0.9';
+          var g = svgEl('g', { 'data-line-of': j.table, 'data-pair': e.lp.p[0] + '=' + e.lp.p[1], 'data-kind': e.lp.kind });
+          var vis = svgEl('path', { class: 'vbm-fl-line', d: d, fill: 'none', stroke: PURPLE, 'stroke-width': w, 'stroke-opacity': op,
+            'stroke-dasharray': e.a.hidden || e.b.hidden ? '4 3' : 'none' });
+          var endA = svgEl('circle', { cx: x1, cy: e.a.y, r: on ? 3.5 : 2.75, fill: PURPLE }), endB = svgEl('circle', { cx: x2, cy: e.b.y, r: on ? 3.5 : 2.75, fill: PURPLE });
+          var hit = svgEl('path', { class: 'vbm-fl-hit', d: d, fill: 'none', stroke: 'transparent', 'stroke-width': '12', 'data-line-of': j.table });
+          var lit = function (yes) {
+            vis.setAttribute('stroke-width', yes ? '3' : w); vis.setAttribute('stroke-opacity', yes ? '1' : op);
+            rowClass('vbm-row-lit', yes ? [[from, e.lp.p[0]], [j.table, e.lp.p[1]]] : []);
+          };
+          hit.addEventListener('pointerenter', function (ev) { showHover(j, from, e.lp, lit, ev); });
+          hit.addEventListener('pointermove', function (ev) { if (hoverKey === j.table + '|' + e.lp.p.join('=')) moveHoverLabel(ev); });
+          hit.addEventListener('pointerleave', function () { hideHover(); });
+          hit.addEventListener('click', function (ev) { openLine(idx, e.lp.p, ev); });
+          if (isLive()) hit.style.cursor = 'default';          // a live design: a click opens nothing
+          else if (i === 0) {
+            // the keyboard (17 Dec 2026, review): a join's first line is a Tab stop - it lights up with its label, and Enter or Space
+            // opens the join box as a click does (the join's icon is the Tab stop that switches LEFT / INNER)
+            var at = function () { var m = pointAt(vis, 0.5), r = canvasEl.getBoundingClientRect(); return m ? { clientX: r.left + m.x, clientY: r.top + m.y } : null; };
+            hit.setAttribute('tabindex', '0'); hit.setAttribute('role', 'button'); hit.setAttribute('focusable', 'true');
+            hit.setAttribute('aria-label', 'Join of ' + j.table + ' with ' + from + ', ' + lps.length + ' matched field' + (lps.length === 1 ? '' : 's') + ': Enter to see or change them');
+            hit.addEventListener('focus', function () { showHover(j, from, e.lp, lit, at()); });
+            hit.addEventListener('blur', function () { hideHover(true); });
+            hit.addEventListener('keydown', function (ev) {
+              if (ev.key !== 'Enter' && ev.key !== ' ') return;
+              ev.preventDefault();
+              var p = at();
+              if (p) openLine(idx, e.lp.p, p, true);
+            });
+          }
+          if (fadeIt) [vis, endA, endB].forEach(function (el) { el.classList.add('vbm-line'); el.style.animationDelay = fadeLines.delay + 'ms'; });
+          g.appendChild(vis); g.appendChild(endA); g.appendChild(endB); g.appendChild(hit);
+          svg.appendChild(g);
+          paths.push(vis);
+          if (on) selRows.push([from, e.lp.p[0]], [j.table, e.lp.p[1]]);
         });
-        else text.push('pick the matching columns');
-        // the label sits in the gap: stacked (type and delete over the columns), centred on the line, narrow enough not to cover
-        // a card; its empty space lets the pointer through to the line under it (only its buttons take clicks)
-        var del = h('button', { type: 'button', title: 'Delete this join line (' + j.table + ' stays on the map, not joined)', 'aria-label': 'Delete the join of ' + j.table,
-          onClick: function () { unjoin(j.table); },
-          style: { pointerEvents: 'auto', width: '22px', height: '22px', padding: '0', border: '1px solid #E8C4C0', borderRadius: '50%', background: '#FFFFFF', color: RED, fontSize: '13px', lineHeight: '1', cursor: 'pointer', opacity: '0', transition: 'opacity 0.12s' } }, '×');
-        var typeBtn = h('button', { type: 'button', title: 'Switch between LEFT JOIN (keep every row of the first table) and INNER JOIN (only rows found in both)', 'aria-label': 'Join type of ' + j.table,
-          onClick: function () { j.type = j.type === 'INNER' ? 'LEFT' : 'INNER'; changed(true, j.type + ' JOIN with ' + j.table); },
-          style: { pointerEvents: 'auto', height: '24px', padding: '0 8px', border: '1px solid ' + PURPLE, borderRadius: '12px', background: j.type === 'INNER' ? PURPLE : '#FFFFFF', color: j.type === 'INNER' ? '#FFFFFF' : PURPLE, fontSize: '10.5px', fontWeight: '700', cursor: 'pointer' } }, j.type || 'LEFT');
-        var colsBtn = h('button', { type: 'button', class: 'vbm-join-cols', 'aria-label': 'Matching columns of ' + j.table, onClick: function () { openJoinEdit(idx); },
-          title: ok ? 'Matched on ' + allL.map(function (p) { return p[0] + ' = ' + p[1]; }).join(', ') + '. Click to change.' : 'Pick the matching columns',
-          style: { pointerEvents: 'auto', maxWidth: '170px', minHeight: '22px', padding: '2px 6px', border: '1px solid ' + (ok ? LINE : RED), borderRadius: '6px', background: '#FFFFFF', color: ok ? '#333' : RED, fontSize: '10.5px', cursor: 'pointer', whiteSpace: 'nowrap', textAlign: 'center', fontFamily: "Consolas, 'Courier New', monospace" } }, text);
-        var pill = h('div', { 'data-line-of': j.table, style: { position: 'absolute', left: Math.round(horiz ? mx - 85 : mx + 10) + 'px', top: Math.round(horiz ? my - 14 : my - 26) + 'px', zIndex: '5', width: '170px',
-          display: 'flex', flexDirection: 'column', alignItems: horiz ? 'center' : 'flex-start', gap: '3px', pointerEvents: 'none' } },
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: '4px', pointerEvents: 'none' } }, typeBtn, del), colsBtn);
-        if (fadeIt) { pill.classList.add('vbm-fade'); pill.style.animationDelay = fadeLines.delay + 'ms'; }
-        pillsLayer.appendChild(pill);
-        // the line itself can be grabbed, as in an ERD ("hover over the edge and drag from there"): a see-through strip over it
-        // lights it up, shows the dot where it leaves the table it joins to and the delete button; press anywhere on it and drop
-        // it on another table to join this one there instead (the new line starts from this table's edge, x2 y2)
-        var lineDot = lineGrip(j.table, x2, y2, { position: 'absolute', left: Math.round(x1 - 7) + 'px', top: Math.round(y1 - 7) + 'px', zIndex: '6', width: '14px', height: '14px',
-          boxSizing: 'border-box', borderRadius: '50%', background: '#FFFFFF', border: '2px solid ' + (ok ? PURPLE : RED), opacity: '0', transition: 'opacity 0.12s' });
-        var strip = lineGrip(j.table, x2, y2, { position: 'absolute', left: Math.round(x1) + 'px', top: Math.round(y1 - 7) + 'px', zIndex: '4', width: Math.round(len) + 'px', height: '14px',
-          transformOrigin: '0 7px', transform: 'rotate(' + ang + 'deg)', background: 'transparent' });
-        strip.setAttribute('data-link-line', j.table);
-        strip.setAttribute('data-x1', Math.round(x1)); strip.setAttribute('data-y1', Math.round(y1)); strip.setAttribute('data-x2', Math.round(x2)); strip.setAttribute('data-y2', Math.round(y2));
-        var lit = function (on) { if (link || isLive()) return; lineEl.style.borderTopWidth = on ? '4px' : '2px'; lineEl.style.opacity = on ? '1' : '0.85'; lineDot.style.opacity = on ? '1' : '0'; del.style.opacity = on ? '1' : '0'; };
-        [strip, lineDot, typeBtn, del, colsBtn].forEach(function (el) {
-          el.addEventListener('pointerenter', function () { lit(true); });
-          el.addEventListener('pointerleave', function () { lit(false); });
-        });
-        pillsLayer.appendChild(strip);
-        pillsLayer.appendChild(lineDot);
-        if (st.joinEdit === idx) pillsLayer.appendChild(joinEditor(j, idx, Math.round(mx - 160), Math.round(my + 34)));
+        // the join's status on EVERY line, as SSMS shows it (the user, 17 Dec 2026; their pick: a Venn icon in the middle of each line).
+        // LEFT / INNER belongs to the whole join, so all its icons show the same and a click on any one switches the join
+        paths.forEach(function (p, i) { pillsLayer.appendChild(vennBtn(j, from, p, i === 0, fadeIt)); });
       });
-      // the dots on every card's edges (shown on hover): drag one onto another table to join the two
-      // each in the middle of its edge of the card as drawn (8 Dec 2026)
-      tables().forEach(function (t) {
-        var p = pos(t), el = drawnCard(t), w = el && el.offsetWidth ? el.offsetWidth : CARD_W, hh = cardHeight(t);
-        var at = { T: [p.x + w / 2, p.y], R: [p.x + w, p.y + hh / 2], B: [p.x + w / 2, p.y + hh], L: [p.x, p.y + hh / 2] };
-        ['T', 'R', 'B', 'L'].forEach(function (side) { pillsLayer.appendChild(cardDot(t, side, at[side][0], at[side][1])); });
-      });
+      if (!fl) rowClass('vbm-row-sel', selRows);
+      // the join box, where it was opened: it stays there while its lines change (also when the last one goes: NOT JOINED, add a pair)
+      if (st.joinEdit !== null) {
+        var jj = st.plan.joins[st.joinEdit];
+        if (jj && jj.from && st.joinAt) pillsLayer.appendChild(joinEditor(jj, st.joinEdit, st.joinAt.x, st.joinAt.y));
+      }
       lockDom(pillsLayer);                                   // drawn again while a card is dragged: a live design's buttons stay off
+      focusBack(back);
+    }
+    // the keyboard's place (a line, an icon, a control in the join box) stays when the lines - or the whole map - are drawn again
+    // (17 Dec 2026, review): the element with the same label (the nth of them) gets the focus back
+    function focusPlace() {
+      var act = document.activeElement;
+      if (!act || act === document.body || !linesLayer || !pillsLayer) return null;
+      var inLines = linesLayer.contains(act);
+      if (!inLines && !pillsLayer.contains(act)) return null;
+      var lab = act.getAttribute('aria-label') || '';
+      return lab ? { lines: inLines, label: lab, nth: withLabel(inLines ? linesLayer : pillsLayer, lab).indexOf(act) } : null;
+    }
+    function focusBack(place) {
+      if (!place || !linesLayer || !pillsLayer) return;
+      var to = withLabel(place.lines ? linesLayer : pillsLayer, place.label);
+      to = to[Math.max(0, Math.min(place.nth, to.length - 1))];
+      if (to && !to.disabled && to !== document.activeElement) to.focus({ preventScroll: true });
+    }
+    function withLabel(layer, label) {
+      return Array.prototype.filter.call(layer.querySelectorAll('[aria-label]'), function (x) { return x.getAttribute('aria-label') === label; });
+    }
+    // click a line (17 Dec 2026, the user: "keep the menu - a good way to add the relationship, and to remove it"): the join box opens
+    // just under the join's lowest line, where the pointer is, with the clicked pair marked. From the keyboard (byKey) the focus goes
+    // into the box; Escape closes it and goes back to the line
+    function openLine(idx, pair, ev, byKey) {
+      if (fl || drag || isLive() || !canvasEl) return;
+      var j = st.plan.joins[idx];
+      if (!j) return;
+      var r = canvasEl.getBoundingClientRect(), x = ev.clientX - r.left, low = 0, from = parentOf(j);
+      linePairs(j).forEach(function (lp) { low = Math.max(low, rowAnchor(from, lp.p[0]).y, rowAnchor(j.table, lp.p[1]).y); });
+      var room = canvasEl.clientWidth || 0, left = Math.round(x - 230);
+      if (room) left = Math.min(left, room - 470);
+      st.joinAt = { x: Math.max(4, left), y: Math.round(low + 18) };
+      st.joinPair = [pair[0], pair[1]];
+      if (st.joinEdit === idx) drawLines(); else openJoinEdit(idx);
+      if (byKey && pillsLayer) {
+        var box = pillsLayer.querySelector('.vbm-join-box'), first = box && box.querySelector('button, select, input');
+        if (first) first.focus({ preventScroll: true });
+      }
+    }
+    // the join box closes; from the keyboard the focus goes back to the join's line
+    function closeJoinBox(table, byKey) {
+      st.joinEdit = null;
+      render();
+      if (!byKey || !canvasEl) return;
+      var line = Array.prototype.find.call(canvasEl.querySelectorAll('.vbm-fl-hit[tabindex="0"]'), function (x) { return same(x.getAttribute('data-line-of'), table); });
+      if (line) line.focus({ preventScroll: true });
     }
     function openJoinEdit(idx) {
-      st.joinEdit = st.joinEdit === idx ? null : idx;
-      st.joinAddOpen = false; st.joinMore = false;
+      st.joinEdit = idx;
+      st.joinAddOpen = false; st.joinMore = false; st.joinNew = null;
       var j = st.plan.joins[idx];
-      if (st.joinEdit !== null && !st.joinOpts[idx]) {
+      if (!st.joinOpts[idx]) {
         Promise.resolve(api.joins([j.from, j.table])).then(function (pairs) { st.joinOpts[idx] = (pairs && pairs[0]) || { options: [] }; render(); },
           function () { st.joinOpts[idx] = { options: [] }; render(); });
       }
@@ -1386,25 +1757,32 @@
       var LOCK = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>';
       var head = function (t) { return h('div', { style: { margin: '12px 0 5px', fontSize: '11px', fontWeight: '700', color: MUTED } }, t); };
       var srcText = function (o) { return (SRC_TEXT[o.source] || o.source) + (o.source === 'VIEW' ? ' (' + o.evidence + ')' : ''); };
-      var box = h('div', { role: 'dialog', 'aria-label': 'Join columns', class: 'vbm-join-box', style: { position: 'absolute', left: Math.max(4, x - 65) + 'px', top: y + 'px', zIndex: '15', width: '460px', padding: '12px 14px', background: '#FFFFFF', border: '1px solid #E0E0E0', borderRadius: '8px', boxShadow: '0 8px 24px rgba(0,0,0,0.14)', fontSize: '12px' } },
+      var box = h('div', { role: 'dialog', 'aria-label': 'Join columns', class: 'vbm-join-box', style: { position: 'absolute', left: x + 'px', top: y + 'px', zIndex: '15', width: '460px', padding: '12px 14px', background: '#FFFFFF', border: '1px solid #E0E0E0', borderRadius: '8px', boxShadow: '0 8px 24px rgba(0,0,0,0.14)', fontSize: '12px' },
+          onKeydown: function (e) { if (e.key === 'Escape') { e.stopPropagation(); closeJoinBox(j.table, true); } } },
         h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: '8px' } },
           h('div', { style: { flex: '1', minWidth: '0', fontWeight: '700', color: INK, fontSize: '13px', overflowWrap: 'anywhere' } }, 'How ' + j.table + ' matches ' + j.from),
-          btn('×', function () { st.joinEdit = null; render(); }, { label: 'Close', title: 'Close', style: { width: '26px', height: '26px', padding: '0', border: 'none', background: 'transparent', color: MUTED, fontSize: '17px', flexShrink: '0' } })));
+          // pressed from the keyboard (no pointer: detail 0), the focus goes back to the join's line
+          btn('×', function (e) { closeJoinBox(j.table, !!e && e.detail === 0); }, { label: 'Close', title: 'Close', style: { width: '26px', height: '26px', padding: '0', border: 'none', background: 'transparent', color: MUTED, fontSize: '17px', flexShrink: '0' } })));
       var add = function (pairs, words) {
-        var fresh = pairs.filter(function (p) { return !hasPair(j, p); });
+        // a company field with a company field is no join (17 Dec 2026, review): the program matches the company, as for a drag
+        if (pairs.every(companyPair)) { toast(companyWords(pairs[0])); return; }
+        // a part of the document number brings the other parts (17 Dec 2026, the user's pick), as a drag does
+        var fresh = withDocParts(j.from, j.table, pairs).filter(function (p) { return !hasPair(j, p) && !isMatched(j, p); });
         if (!fresh.length) return;
-        st.joinAddOpen = false;
+        st.joinAddOpen = false; st.joinNew = null;
         j.on = (j.on || []).concat(fresh.map(function (p) { return [p[0], p[1]]; }));
         changed(true, 'Join with ' + j.table + ': added ' + words);
-      };
-      var takeAway = function (pairs, words) {
-        j.on = (j.on || []).filter(function (o) { return !pairs.some(function (p) { return same(o[0], p[0]) && same(o[1], p[1]); }); });
-        changed(true, 'Join with ' + j.table + ': took away ' + words);
+        var more = fresh.filter(function (q) { return !pairs.some(function (p) { return same(p[0], q[0]) && same(p[1], q[1]); }); });
+        if (more.length) toast(j.table + ' is now also matched on ' + more.map(function (q) { return q[0] === q[1] ? q[0] : q[0] + ' = ' + q[1]; }).join(' and ') + ': one document number goes together.');
       };
       var change = function (was, now) {
         if (hasPair(j, now)) { toast(now[0] + ' = ' + now[1] + ' is matched already.'); render(); return; }
-        j.on = (j.on || []).map(function (o) { return same(o[0], was[0]) && same(o[1], was[1]) ? [now[0], now[1]] : o; });
+        if (companyPair(now)) { toast(companyWords(now)); render(); return; }
+        // changed into a part of a document number: the other parts come too, as when it is added (17 Dec 2026, review)
+        var more = withDocParts(j.from, j.table, [now]).filter(function (q) { return !(same(q[0], now[0]) && same(q[1], now[1])) && !hasPair(j, q) && !isMatched(j, q); });
+        j.on = (j.on || []).map(function (o) { return same(o[0], was[0]) && same(o[1], was[1]) ? [now[0], now[1]] : o; }).concat(more.map(function (q) { return [q[0], q[1]]; }));
         changed(true, 'Join with ' + j.table + ': ' + was[0] + ' = ' + was[1] + ' changed to ' + now[0] + ' = ' + now[1]);
+        if (more.length) toast(j.table + ' is now also matched on ' + more.map(function (q) { return q[0] === q[1] ? q[0] : q[0] + ' = ' + q[1]; }).join(' and ') + ': one document number goes together.');
       };
       // a list of one table's columns, each with its caption; empty first when nothing is picked yet
       var pick = function (label, cols, value, onPick) {
@@ -1422,53 +1800,49 @@
       var cross = function (label, onClick) {
         return btn('×', onClick, { label: label, title: label, style: { width: '24px', height: '24px', padding: '0', color: RED, border: '1px solid #E8C4C0', borderRadius: '50%', flexShrink: '0' } });
       };
-      var rows = pairRows(ji.pairs), docs = rows.filter(function (r) { return r.doc; }), own = rows.filter(function (r) { return !r.doc; });
-      // what is fixed: small locked labels
+      // 17 Dec 2026 (restart, the user's picks): every pair is a line on the map, and lines go one at a time (the user: "in SSMS I can
+      // delete one by one") - a part of the document number too: its x takes that part only, and the message says rows can repeat.
+      // The pair of the line that was clicked is marked.
+      var docs = [], own = [];
+      ji.pairs.forEach(function (p) { if (pairKind(j, p, ji) === 'doc') docs.push(p); else own.push({ pairs: [p], text: p[0] + ' = ' + p[1] }); });
+      // a company pair besides the company match (typed SQL, an old design) can be taken away like the user's own
+      ji.extra.forEach(function (p) { own.push({ pairs: [p], text: p[0] + ' = ' + p[1] }); });
+      docs.sort(docOrder);
+      var marked = function (p) { return !!st.joinPair && same(st.joinPair[0], p[0]) && same(st.joinPair[1], p[1]); };
+      // what is fixed: small labels - the company match(es) locked, each part of a document number with its own x
       box.appendChild(head('Matched on'));
       var chips = h('div', { class: 'vbm-join-chips', style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } });
-      // every fixed pair on its own label (9 Dec 2026, the user: "possible if you dont group them"): the company match(es) locked, each
-      // part of a document number with an x that takes away all its parts (they go together; View Builder would add a lone one back)
-      var chip = function (cls, text, title, locked, tail) {
-        var c = h('span', { class: cls, title: title, 'data-pair': text.replace(/ = /, '='), style: { display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '3px 9px', borderRadius: '12px', background: '#F4EEF8', border: '1px solid #E1D5EC', color: INK, fontSize: '12px' } });
+      var chip = function (cls, text, title, locked, tail, on) {
+        var c = h('span', { class: cls + (on ? ' vbm-join-marked' : ''), title: title, 'data-pair': text.replace(/ = /, '='), style: { display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '3px 9px', borderRadius: '12px',
+          background: '#F4EEF8', border: '1px solid #E1D5EC', color: INK, fontSize: '12px', outline: on ? '2px solid ' + PURPLE : '', outlineOffset: on ? '1px' : '' } });
         if (locked) { var ic = h('span', { style: { display: 'inline-flex', color: PURPLE } }); ic.innerHTML = LOCK; c.appendChild(ic); }
         c.appendChild(mono(text));
         if (tail) c.appendChild(tail);
         return c;
       };
-      var companies = ji.companies;
-      companies.forEach(function (c) {
-        chips.appendChild(chip('vbm-join-chip-company', c[0] + ' = ' + c[1], 'Always matched: the company keeps each company’s rows apart', true));
+      ji.companies.forEach(function (c) {
+        chips.appendChild(chip('vbm-join-chip-company', c[0] + ' = ' + c[1], 'Always matched: the company keeps each company’s rows apart', true, null, marked(c)));
       });
-      docs.forEach(function (r) {
-        r.pairs.forEach(function (p) {
-          var off = h('button', { type: 'button', 'aria-label': 'Take away ' + p[0] + ' = ' + p[1] + ' with the rest of its document number',
-            title: 'Takes away ' + r.pairs.map(function (q) { return q[0] + ' = ' + q[1]; }).join(', ') + ' together',
-            onClick: function () {
-              // a document number through other columns (REF_...) brought its own company match: it goes with it (9 Dec 2026, the
-              // user saw COMP_CODE = REF_COMP_CODE left behind under "Your pairs")
-              var a0 = docSplit(r.pairs[0][0]), b0 = docSplit(r.pairs[0][1]), all = r.pairs.slice();
-              var co = a0 && b0 && (a0.prefix || b0.prefix) ? [a0.prefix + 'COMP_CODE', b0.prefix + 'COMP_CODE'] : null;
-              if (co && hasPair(j, co)) all.unshift(co);
-              takeAway(all, 'the document number (' + r.pairs.map(function (q) { return q[0]; }).join(', ') + ')');
-              toast('Took away the document number: ' + r.pairs.map(function (q) { return q[0]; }).join(', ') + ' go together, so all three went' +
-                (all.length > r.pairs.length ? ', with its company match ' + co[0] + ' = ' + co[1] : '') + '.', true);
-            },
-            style: { width: '18px', height: '18px', padding: '0', marginLeft: '2px', border: 'none', borderRadius: '50%', background: 'transparent', color: RED, fontSize: '14px', lineHeight: '1', cursor: 'pointer' } }, '×');
-          chips.appendChild(chip('vbm-join-chip-doc', p[0] + ' = ' + p[1], 'Part of one document number: ' + r.pairs.map(function (q) { return q[0] + ' = ' + q[1]; }).join(', '), false, off));
-        });
+      docs.forEach(function (p) {
+        var off = h('button', { type: 'button', class: 'vbm-join-chip-x', 'aria-label': 'Take away ' + p[0] + ' = ' + p[1],
+          title: 'Takes away this line only. It is part of the document number: without it, rows can repeat.',
+          onClick: function () { removePair(j, p, 'doc'); },
+          style: { width: '18px', height: '18px', padding: '0', marginLeft: '2px', border: 'none', borderRadius: '50%', background: 'transparent', color: RED, fontSize: '14px', lineHeight: '1', cursor: 'pointer' } }, '×');
+        chips.appendChild(chip('vbm-join-chip-doc', p[0] + ' = ' + p[1], 'Part of the document number (' + DOC_PARTS.join(' + ') + ')', false, off, marked(p)));
       });
-      if (!companies.length && !docs.length) chips.appendChild(h('span', { style: { color: MUTED } }, 'Nothing fixed: no company or document number to match on.'));
+      if (!ji.companies.length && !docs.length) chips.appendChild(h('span', { style: { color: MUTED } }, 'Nothing fixed: no company or document number to match on.'));
       box.appendChild(chips);
       // the pairs that can change: two lists each, and an x
       if (own.length) {
         box.appendChild(head('Your pairs'));
         var list = h('div', { class: 'vbm-join-matched' });
         own.forEach(function (r) {
-          var p = r.pairs[0];
-          list.appendChild(h('div', { class: 'vbm-join-row', 'data-pair': p[0] + '=' + p[1], style: { display: 'flex', alignItems: 'center', gap: '6px', padding: '3px 0' } },
+          var p = r.pairs[0], on = marked(p);
+          list.appendChild(h('div', { class: 'vbm-join-row' + (on ? ' vbm-join-marked' : ''), 'data-pair': p[0] + '=' + p[1],
+            style: { display: 'flex', alignItems: 'center', gap: '6px', padding: '3px 4px', margin: '0 -4px', borderRadius: '6px', outline: on ? '2px solid ' + PURPLE : '' } },
             pick('Column of ' + j.from, fromCols, p[0], function (v) { change(p, [v, p[1]]); }), '=',
             pick('Column of ' + j.table, toCols, p[1], function (v) { change(p, [p[0], v]); }),
-            cross('Take away ' + r.text, function () { takeAway(r.pairs, r.text); })));
+            cross('Take away ' + r.text, function () { removePair(j, p, 'own'); })));
         });
         box.appendChild(list);
       }
@@ -1477,13 +1851,16 @@
       var addArea = h('div', { class: 'vbm-join-addarea', style: { marginTop: '8px' } });
       if (st.joinAddOpen || (!own.length && !docs.length)) {
         var s1 = pick('Column of ' + j.from, fromCols, ''), s2 = pick('Column of ' + j.table, toCols, '');
-        var addOwn = btn('Add', function () { if (s1.value && s2.value) add([[s1.value, s2.value]], s1.value + ' = ' + s2.value); }, { primary: true, disabled: true, label: 'Add this pair', style: { flexShrink: '0' } });
+        // the picks so far stay when the box is drawn again (a card's list scrolled, the check came back; 17 Dec 2026, review)
+        var nw = st.joinNew && st.joinNew.idx === idx ? st.joinNew : (st.joinNew = { idx: idx, a: '', b: '' });
+        s1.value = nw.a; s2.value = nw.b;
+        var addOwn = btn('Add', function () { if (s1.value && s2.value) add([[s1.value, s2.value]], s1.value + ' = ' + s2.value); }, { primary: true, disabled: !(s1.value && s2.value), label: 'Add this pair', style: { flexShrink: '0' } });
         addOwn.classList.add('vbm-join-add-own');
-        var ready = function () { addOwn.disabled = !(s1.value && s2.value); };
+        var ready = function () { nw.a = s1.value; nw.b = s2.value; addOwn.disabled = !(s1.value && s2.value); };
         s1.addEventListener('change', ready); s2.addEventListener('change', ready);
         addArea.appendChild(h('div', { class: 'vbm-join-newrow', style: { display: 'flex', alignItems: 'center', gap: '6px' } }, s1, '=', s2));
         addArea.appendChild(h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '6px', marginTop: '6px' } },
-          own.length || docs.length ? btn('Cancel', function () { st.joinAddOpen = false; render(); }) : null, addOwn));
+          own.length || docs.length ? btn('Cancel', function () { st.joinAddOpen = false; st.joinNew = null; render(); }) : null, addOwn));
       } else {
         var openAdd = btn('+ Add a pair', function () { st.joinAddOpen = true; render(); }, { label: 'Add a pair of columns',
           style: { height: '26px', padding: '0', border: 'none', background: 'transparent', color: PURPLE, fontWeight: '500' } });
@@ -1496,7 +1873,7 @@
       else {
         var aIsFrom = same(info.a, j.from);
         var unused = (info.options || []).map(function (o) { return { o: o, pairs: optPairs(o, !aIsFrom) }; }).filter(function (u) {
-          return u.pairs.some(function (p) { return !hasPair(j, p) && !(ji.company && same(p[0], ji.company[0]) && same(p[1], ji.company[1])); });
+          return u.pairs.some(function (p) { return !hasPair(j, p) && !companyPair(p); });   // a company pair alone is no suggestion
         });
         var sugName = function (u) {
           if (!u.o.doc) return u.pairs[0][0] + ' = ' + u.pairs[0][1];
@@ -2000,7 +2377,7 @@
         if (mine) p.layout[t] = keep[mine];
       });
       st.plan = p;
-      st.sens = null; st.joinEdit = null; st.joinOpts = {}; st.msg = '';
+      st.sens = null; st.joinEdit = null; st.joinOpts = {}; st.joinPair = null; st.joinAt = null; st.joinNew = null; st.msg = '';
       st.build = null;                                      // the last check belonged to the plan that was here before
       st.sqlNote = '';
       if (descFollows && p.description) showDesc(p.description); else paintDescChip();
@@ -2051,13 +2428,21 @@
       onChange: function (fn) { listeners.push(fn); },
       rebuild: function () { scheduleBuild(); },
       lastBuild: function () { return st.build; },
+      // the look of the join lines: 'elbow' (as SSMS), 'curved' or 'straight' (17 Dec 2026, for the prototype's switch)
+      setLineStyle: function (s) { st.lineStyle = s === 'curved' || s === 'straight' ? s : 'elbow'; drawLines(); },
       destroy: function () {
         dead = true;
-        clearTimeout(timer); clearTimeout(toastTimer); clearTimeout(addTimer);
+        clearTimeout(timer); clearTimeout(toastTimer); clearTimeout(addTimer); clearTimeout(hoverTimer);
         fitLater.forEach(clearTimeout);
         window.removeEventListener('resize', fitNow);
         window.removeEventListener('resize', onWindowResize);
         if (headWatch) headWatch.disconnect();
+        // the document's listeners and the key's watcher (17 Dec 2026, review: they stayed after the screen made a new map)
+        document.removeEventListener('mousedown', onPubDocDown, true);
+        document.removeEventListener('mousedown', onDocDown, true);
+        if (keyLater) { document.removeEventListener('scroll', keyLater, true); window.removeEventListener('resize', keyLater); }
+        if (keyWatch) keyWatch.disconnect();
+        if (keyRaf) cancelAnimationFrame(keyRaf);
         root.innerHTML = ''; listeners = [];
       }
     };

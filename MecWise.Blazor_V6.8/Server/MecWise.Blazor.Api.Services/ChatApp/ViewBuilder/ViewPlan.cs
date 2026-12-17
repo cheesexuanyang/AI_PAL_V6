@@ -253,7 +253,8 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
 
     /// <summary>One join as the SQL has it: Company = its company match (COMP_CODE = COMP_CODE, or REF_COMP_CODE = COMP_CODE for a link
     /// through another document's number; null when one side has no company column), Pairs = the other column pairs (from-table column,
-    /// joined-table column), Added = the pairs the program added to the plan's (DocKey).</summary>
+    /// joined-table column), Added = the pairs the program added to the plan's (since 17-Dec-2026 only the company match of a link
+    /// through another document's number, REF_COMP_CODE = COMP_CODE, when the plan left it out).</summary>
     public sealed class ViewJoinInfo
     {
         public string Table, From;
@@ -272,7 +273,8 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
     ///   COMP_CODE = COMP_CODE;
     ///   a join that uses none of them is left alone (the job record joins the profile on EMPE_ID, though it has DOC_TYPE...);
     ///   a line number (LINE_NO, SRL_NO) is never added: two line tables do not always number their lines alike.
-    /// The builder applies it to every plan (the map, AI Pal's drafts, typed SQL); CompletePlan puts the parts into a plan itself.
+    /// CompletePlan puts the parts into a plan itself (AI Pal's drafts, typed SQL read back) and the map adds them when a part is
+    /// matched; the builder uses a plan's pairs as given (17-Dec-2026: a part the user takes away in the map stays away).
     /// </summary>
     public static class DocKey
     {
@@ -507,12 +509,14 @@ namespace MecWise.Blazor.Api.Services.ChatApp.ViewBuilder
                     r.Errors.Add("Join of " + table + ": it needs at least one matching column pair besides COMP_CODE (\"on\": [[\"EMPE_ID\",\"EMPE_ID\"]]).");
                     continue;
                 }
-                // MecWise's document number goes whole (9-Dec-2026, DocKey): the parts a join leaves out are added, and a link through
-                // another document's number (REF_...) matches that document's company column instead of COMP_CODE = COMP_CODE
+                // MecWise's document number (9-Dec-2026, DocKey): its parts go into the plan itself - AI Pal's drafts and typed SQL
+                // through DocKey.CompletePlan, the map when a part is matched - so the pairs are used as given: a part the user takes
+                // away stays away (17-Dec-2026, the user's pick). A link through another document's number (REF_...) matches that
+                // document's company column instead of COMP_CODE = COMP_CODE
                 string jFrom = from, jTo = table;
                 Func<string, bool> fromHas = c => catalog.Column(jFrom, c) != null, toHas = c => catalog.Column(jTo, c) != null;
-                List<Tuple<string, string>> added;
-                var pairs = DocKey.Complete(given, fromHas, toHas, out added);
+                var added = new List<Tuple<string, string>>();
+                var pairs = given.ToList();
                 var sets = DocKey.SetsOf(pairs, fromHas, toHas);
                 var refCompany = DocKey.CompanyOf(sets, fromHas, toHas);
                 Tuple<string, string> company = null;
