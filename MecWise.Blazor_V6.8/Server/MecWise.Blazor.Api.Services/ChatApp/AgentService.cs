@@ -107,7 +107,8 @@ namespace MecWise.Blazor.Api.Services
             Func<string, bool> mayUse = module => string.IsNullOrWhiteSpace(module) || !string.IsNullOrEmpty(screens.GetRights(module.Trim().ToUpper()));
             // "Keep waiting" (10-Dec-2026): the reader chose to wait longer after the first try stopped
             bool wait = request["wait"] != null && request["wait"].Type == JTokenType.Boolean && (bool)request["wait"];
-            return global::MecWise.Blazor.Api.Services.ChatApp.Dashboard.DashboardShow.Run(cn, _sessionCompCode, screen, field, request["filters"], open, mayUse, wait);
+            // the slider (17-Dec-2026): the reader's column and range; used only when the form's item has the slider switched on
+            return global::MecWise.Blazor.Api.Services.ChatApp.Dashboard.DashboardShow.Run(cn, _sessionCompCode, screen, field, request["filters"], open, mayUse, wait, request["slider"]);
         }
 
         // The two TABLE names the scan module needs from an agent: which table a scanned document's

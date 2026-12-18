@@ -22,6 +22,12 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
         /// starts, or has no end. Col and Until are the view's period marks (AI_VIEW_BALANCE YEAR_FROM / YEAR_TO).</summary>
         public int? InForce;
         public string Until;
+        /// <summary>The slider (17-Dec-2026): a range on a date or a number, either end open - min (from, included), max (up to,
+        /// included; a date's whole day) or below (up to, not included). A date range: DMin/DMax/DBelow; a number range: NMin/NMax/NBelow.
+        /// Blanks are never in a range.</summary>
+        public DateTime? DMin, DMax, DBelow;
+        public double? NMin, NMax, NBelow;
+        public bool IsRange { get { return DMin.HasValue || DMax.HasValue || DBelow.HasValue || NMin.HasValue || NMax.HasValue || NBelow.HasValue; } }
 
         public JObject ToJson()
         {
@@ -34,6 +40,12 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
             if (Before.HasValue) o["before"] = Before.Value;
             if (InForce.HasValue) { o["inForce"] = InForce.Value; o["until"] = Until; }
             if (From.HasValue) { o["from"] = From.Value; o["to"] = To.Value; if (Above) o["above"] = true; else if (Last) o["last"] = true; }
+            if (DMin.HasValue) o["min"] = DMin.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (DMax.HasValue) o["max"] = DMax.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (DBelow.HasValue) o["below"] = DBelow.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (NMin.HasValue) o["min"] = NMin.Value;
+            if (NMax.HasValue) o["max"] = NMax.Value;
+            if (NBelow.HasValue) o["below"] = NBelow.Value;
             return o;
         }
 
@@ -95,8 +107,54 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
                 d.Above = o["above"] != null && o["above"].Type == JTokenType.Boolean && (bool)o["above"];
                 d.Last = !d.Above && o["last"] != null && o["last"].Type == JTokenType.Boolean && (bool)o["last"];
             }
-            if (kinds != 1) { why = "a condition needs exactly one of eq, in, notIn, year, month, before, inForce or from-to"; return null; }
+            if (o["min"] != null || o["max"] != null || o["below"] != null)
+            {
+                kinds++;
+                if (!ParseRange(o, c, d, out why)) return null;
+            }
+            if (kinds != 1) { why = "a condition needs exactly one of eq, in, notIn, year, month, before, inForce, from-to or min/max/below"; return null; }
             return d;
+        }
+
+        /// <summary>The slider's range (17-Dec-2026): min and/or max or below, on a date (yyyy-MM-dd) or a number column.</summary>
+        static bool ParseRange(JObject o, DashColumn c, DashCond d, out string why)
+        {
+            why = null;
+            if (o["max"] != null && o["below"] != null) { why = "a range has max or below, not both"; return false; }
+            if (c.Kind == "date")
+            {
+                DateTime? a = null, b = null, e = null;
+                Func<JToken, DateTime?> day = t =>
+                {
+                    DateTime x;
+                    if (t == null) return null;
+                    if (!DateTime.TryParseExact(Str(t), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out x) || x.Year < 1900 || x.Year > 2199) throw new FormatException();
+                    return x;
+                };
+                try { a = day(o["min"]); b = day(o["max"]); e = day(o["below"]); }
+                catch (FormatException) { why = "a date of the range is not yyyy-MM-dd (1900-2199)"; return false; }
+                if (a.HasValue && (b.HasValue && b < a || e.HasValue && e <= a)) { why = "the range's start comes after its end"; return false; }
+                d.DMin = a; d.DMax = b; d.DBelow = e;
+                return true;
+            }
+            if (c.Kind == "number")
+            {
+                double? a = null, b = null, e = null;
+                Func<JToken, double?> num = t =>
+                {
+                    double x;
+                    if (t == null) return null;
+                    if (!double.TryParse(Str(t), NumberStyles.Float, CultureInfo.InvariantCulture, out x) || double.IsNaN(x) || double.IsInfinity(x)) throw new FormatException();
+                    return x;
+                };
+                try { a = num(o["min"]); b = num(o["max"]); e = num(o["below"]); }
+                catch (FormatException) { why = "a number of the range is not a number"; return false; }
+                if (a.HasValue && (b.HasValue && b < a || e.HasValue && e <= a)) { why = "the range's start comes after its end"; return false; }
+                d.NMin = a; d.NMax = b; d.NBelow = e;
+                return true;
+            }
+            why = c.Name + " is not a date or a number";
+            return false;
         }
 
         internal static string Str(JToken t) { return t == null || t.Type == JTokenType.Null ? "" : t.Type == JTokenType.Float ? ((double)t).ToString("R", CultureInfo.InvariantCulture) : t.ToString().Trim(); }

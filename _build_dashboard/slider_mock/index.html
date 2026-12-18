@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard sliders - mockup</title>
+<meta name="claude:search" content="A clickable mock-up of a business application's staff and claims dashboards showing three kinds of slider: a two-handle range filter that recounts every chart, with a drop-down to switch it between dates and numbers such as joined date, years of service or claim amount, a top-bars slider on one chart, a play button that steps the dashboard through the years, and an add-a-filter option where the person using the screen picks a column and values and the whole dashboard recounts. Purple app header, number boxes, bar, donut and line charts.">
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="viewdashboard.css">
+<style>
+/* A copy of the user's own app screen with the released dashboard script (V6), plus ONE new part: the slider (amber). */
+:root{color-scheme:light;--purple:#7b2f8f;--ink:#212529;--mute:#6c757d;--line:#dee2e6;--amber:#ffb02e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:var(--ink);font:12px/1.45 Roboto,"Segoe UI",Arial,sans-serif;overflow-x:clip}
+button,select{font:inherit;cursor:pointer}
+.demo{background:#1f2430;color:#e9ecf3;padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
+.demo .lbl{font-size:12px;color:#b9c0d0;margin-right:4px}
+.demo .lbl.sep{margin-left:12px}
+.v{border:1px solid #4a5165;background:#2b3142;color:#e9ecf3;border-radius:6px;padding:6px 12px;min-height:34px;font-size:12.5px}
+.v[aria-pressed=true]{background:var(--amber);border-color:var(--amber);color:#1f2430;font-weight:500}
+.v:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.say{flex-basis:100%;font-size:12.5px;color:#d7dceb;margin:0}
+.say strong{color:#ffd28a;font-weight:500}
+.fine{flex-basis:100%;font-size:11.5px;color:#9aa3b8;margin:0}
+header.app{height:70px;display:flex;align-items:center;gap:6px;padding:0 20px 0 5px;background:linear-gradient(90deg,#7d2e8e 0%,#5b3aa5 55%,#3a4ec0 100%);color:#fff}
+.logo{width:110px;height:60px;background:#fff;border-radius:6px;display:grid;place-items:center;flex:none}
+.logo img{width:100px}
+nav.menu{display:flex;gap:22px;margin-left:34px;font-size:13.2px;flex-wrap:wrap;overflow:hidden;height:20px}
+nav.menu span::after{content:" \25BE";font-size:9px}
+.user{margin-left:auto;font-size:13.2px;white-space:nowrap}
+.page{padding:0 12px 24px}
+.tbar{display:flex;align-items:center;justify-content:space-between;padding:12px 3px 9px;border-bottom:2px solid var(--purple);margin-bottom:10px}
+.tbar h1{margin:0;font-size:14.5px;font-weight:400}
+/* the new part */
+.sl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;border:1.5px solid var(--amber);background:#fffaf0;border-radius:4px;padding:10px 12px 8px;position:relative}
+.sl[hidden]{display:none}
+.sl .new{position:absolute;top:-9px;left:10px;background:var(--amber);color:#1f2430;font-size:10.5px;font-weight:500;border-radius:8px;padding:0 7px;line-height:17px}
+.sl .l{font-size:12.5px;color:#55585f;white-space:nowrap}
+#scol{font-size:14px;padding:5px 8px;border:1px solid #c9a6d3;border-radius:3px;background:#fff;min-height:36px;color:var(--ink);font-weight:500}
+#scol:focus-visible{outline:2px solid var(--purple);outline-offset:1px}
+.sl .val{font-size:15px;font-weight:500;color:var(--ink);white-space:nowrap;min-width:9.5em}
+.sl .big{font-size:24px;font-weight:500;min-width:2.6em;color:var(--purple)}
+.sl .hint{font-size:12px;color:#55585f;flex-basis:100%;margin:0}
+.sl .hint b{font-weight:500;color:var(--ink)}
+.sl .hint .go{color:#b26a00}
+.ob{border:1px solid #ced4da;background:#fff;border-radius:4px;padding:6px 14px;min-height:34px;font-size:12.5px;color:#333}
+.ob.pri{background:var(--purple);border-color:var(--purple);color:#fff;min-width:6.5em}
+.ob:focus-visible{outline:2px solid var(--purple);outline-offset:1px}
+.ob:disabled{opacity:.45;cursor:default}
+/* one-handle sliders */
+input.one{flex:1 1 220px;max-width:480px;accent-color:var(--purple);height:30px;margin:0}
+/* two-handle slider: two ranges on one track */
+.rng{position:relative;flex:1 1 260px;max-width:520px;height:30px}
+.rng .trk{position:absolute;left:9px;right:9px;top:13px;height:4px;background:#d9dce1;border-radius:2px}
+.rng .trk i{position:absolute;top:0;bottom:0;background:var(--purple);border-radius:2px}
+.rng input{position:absolute;inset:0;width:100%;height:30px;margin:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none}
+.rng input::-webkit-slider-runnable-track{background:none;height:30px}
+.rng input::-moz-range-track{background:none}
+.rng input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:18px;height:18px;margin-top:6px;border-radius:50%;background:#fff;border:2px solid var(--purple);box-shadow:0 1px 2px rgba(0,0,0,.25);cursor:grab}
+.rng input::-moz-range-thumb{pointer-events:auto;width:14px;height:14px;border-radius:50%;background:#fff;border:2px solid var(--purple);cursor:grab}
+.rng input:focus-visible::-webkit-slider-thumb{outline:2px solid var(--amber);outline-offset:1px}
+.rng input:focus-visible::-moz-range-thumb{outline:2px solid var(--amber)}
+.ends{display:flex;justify-content:space-between;font-size:11px;color:#83868d;margin-top:-2px;padding:0 2px}
+.rwrap{flex:1 1 260px;max-width:520px;display:flex;flex-direction:column}
+.rwrap .rng{max-width:none;flex:none}
+/* the chart the top-bars slider belongs to */
+body.m-top .vdash article.cd[data-id=c1]{outline:2px solid var(--amber);outline-offset:2px}
+.vdash .vd-foot{display:none}
+/* A: your own filters */
+.saved{font-size:11px;color:#55585f;background:#f1e7f4;border-radius:8px;padding:1px 8px}
+.saved[hidden]{display:none}
+.ufs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:1 1 300px}
+.uchip{display:inline-flex;align-items:center;gap:2px;background:#fff;border:1px solid #c9a6d3;border-radius:14px;padding:2px 2px 2px 10px;font-size:12.5px;color:var(--ink);max-width:100%}
+.uchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.uchip button{border:0;background:none;width:30px;height:30px;border-radius:50%;font-size:15px;color:#6b3a78;flex:none}
+.uchip button:hover{background:#f1e7f4}
+.uchip button:focus-visible{outline:2px solid var(--purple)}
+.none{font-size:12.5px;color:#83868d}
+.addp{flex-basis:100%;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-start;background:#fff;border:1px solid #ced4da;border-radius:4px;padding:10px 12px}
+.addp[hidden]{display:none}
+.addp>label{font-size:12.5px;color:#55585f;padding-top:9px}
+.addp select,.addp input[type=search]{font-size:16px;padding:5px 8px;border:1px solid #ced4da;border-radius:3px;background:#fff;min-height:36px}
+.addp select:focus-visible,.addp input:focus-visible{outline:2px solid var(--purple);outline-offset:1px}
+.aed{flex:1 1 320px;display:flex;flex-direction:column;gap:6px}
+.vals{max-height:190px;overflow:auto;border:1px solid #e3e5e8;border-radius:3px;padding:4px 8px}
+.vals label{display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--ink);min-height:28px;cursor:pointer}
+.vals label[hidden]{display:none}
+.vals label i{font-style:normal;color:#83868d;margin-left:auto}
+.vals input{accent-color:var(--purple);width:16px;height:16px;flex:none}
+.yrs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12.5px;color:#55585f}
+.abtn{display:flex;gap:8px;align-self:flex-end}
+.dash{min-height:420px;margin-top:10px}
+.real{font-size:12px;color:#55585f;margin:10px 2px 0;border-left:3px solid #d9dce1;padding-left:8px}
+.real b{font-weight:500;color:var(--ink)}
+.mocknote{font-size:11.5px;color:var(--mute);margin:6px 2px 0}
+@media (max-width:600px){nav.menu{display:none}}
+</style>
+</head>
+<body class="m-range">
+<div class="demo" role="region" aria-label="Mock-up controls">
+  <span class="lbl">Mock-up · Dashboard:</span>
+  <button class="v" type="button" id="d-staff" aria-pressed="true">Staff</button>
+  <button class="v" type="button" id="d-claims" aria-pressed="false">Claims</button>
+  <span class="lbl sep">Slider:</span>
+  <button class="v" type="button" id="m-range" aria-pressed="true">1. Range filter</button>
+  <button class="v" type="button" id="m-top" aria-pressed="false">2. Top bars</button>
+  <button class="v" type="button" id="m-play" aria-pressed="false">3. Play the years</button>
+  <button class="v" type="button" id="m-own" aria-pressed="false">A. Your own filters</button>
+  <p class="say" id="say"></p>
+  <p class="fine" id="fine">Loading the test company's records…</p>
+</div>
+
+<header class="app">
+  <div class="logo"><img src="logo.jpg" alt="MecWise Human Resource"></div>
+  <nav class="menu" aria-hidden="true"><span>App Modules</span><span>Employee</span><span>Modules</span><span>Utilities</span><span>Group Buy</span></nav>
+  <div class="user">eplatform ▾</div>
+</header>
+
+<main class="page">
+  <div class="tbar"><h1 id="title">Staff dashboard</h1></div>
+
+  <div class="sl" id="p-range" role="group" aria-label="Range slider">
+    <span class="new">new</span>
+    <select id="scol" aria-label="What the slider is on">
+      <option value="j">Joined Date</option>
+      <option value="e">Last day of service</option>
+      <option value="y">Years of service</option>
+    </select>
+    <div class="rwrap">
+      <div class="rng">
+        <div class="trk"><i id="fill"></i></div>
+        <input type="range" id="lo" min="2000" max="2026" step="1" value="2000" aria-label="Joined from">
+        <input type="range" id="hi" min="2000" max="2026" step="1" value="2026" aria-label="Joined up to">
+      </div>
+      <div class="ends"><span id="e0">2000 or before</span><span id="e1">2026</span></div>
+    </div>
+    <span class="val" id="rv">All years</span>
+    <button class="ob" type="button" id="rclear" disabled>Clear</button>
+    <span class="saved" id="rsaved" hidden>saved with the dashboard by the designer</span>
+    <p class="hint" id="rh"></p>
+  </div>
+
+  <div class="sl" id="p-own" role="group" aria-label="Your own filters" hidden style="margin-top:14px">
+    <span class="new">new</span>
+    <span class="l">Your filters</span>
+    <div class="ufs" id="ufs"></div>
+    <button class="ob pri" type="button" id="uadd">+ Add a filter</button>
+    <button class="ob" type="button" id="ureset">Reset to the saved dashboard</button>
+    <div class="addp" id="addp" hidden>
+      <label for="acol">Filter on</label>
+      <select id="acol">
+        <option value="">Pick a column…</option>
+        <option value="d">Department</option>
+        <option value="s">Gender</option>
+        <option value="e" id="opt-e">Last day of service</option>
+        <option value="j" id="opt-j" disabled>Joined Date (use the slider above)</option>
+      </select>
+      <div class="aed" id="aed"></div>
+      <div class="abtn"><button class="ob pri" type="button" id="aok" disabled>Apply</button><button class="ob" type="button" id="acancel">Cancel</button></div>
+    </div>
+    <p class="hint">Only for you: the saved dashboard does not change, and it opens as saved for everyone else.</p>
+  </div>
+
+  <div class="sl" id="p-top" role="group" aria-label="Bars on the department chart" hidden>
+    <span class="new">new</span>
+    <span class="l">Department chart: show the top</span>
+    <input class="one" type="range" id="top" min="3" max="20" step="1" value="8" aria-label="Number of departments shown">
+    <span class="val" id="tv">8 departments</span>
+    <p class="hint">Only the chart with the amber outline changes. The other 110 or so departments go into one grey <b>All others</b> bar. Nothing else is recounted.</p>
+  </div>
+
+  <div class="sl" id="p-play" role="group" aria-label="Play through the years" hidden>
+    <span class="new">new</span>
+    <button class="ob pri" type="button" id="play">▶ Play</button>
+    <span class="big" id="yv">2005</span>
+    <input class="one" type="range" id="yr" min="2005" max="2026" step="1" value="2005" aria-label="Year shown">
+    <p class="hint">Each step is the dashboard <b>at the end of that year</b>: who was working there, who joined and who left that year. Drag the slider to jump to a year.</p>
+  </div>
+
+  <p class="real" id="real"></p>
+  <div class="dash" id="dash"></div>
+  <p class="mocknote">Clicking a bar to filter works on the real screens; it is off in this mock-up.</p>
+</main>
+
+<script src="viewdashboard.js"></script>
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const OTH = '␟all-others', BLANK = '(Blank)', MINY = 2000, MAXY = 2026, TODAY = '2026-12-17';
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const S = { dash: 'staff', mode: 'range', col: 'j', lo: MINY, hi: MAXY, top: 8, year: 2005, R: [], uf: [] };
+  const DATA = { staff: [], claims: [] }, NOUN = { staff: 'employees', claims: 'claim lines' }, FIRST = { staff: 'j', claims: 'a' };
+  // the columns the slider can switch to (the designer would pick these): dates slide by year, numbers by value.
+  // fold: the left end also takes everything before it; foldHi: the right end also takes everything above it (a few huge values)
+  const SCOLS = {
+    staff: {
+      j: { name: 'Joined Date', min: MINY, max: MAXY, fold: true, said: (t) => 'joined ' + t },
+      e: { name: 'Last day of service', min: 2009, max: MAXY, said: (t) => 'left ' + t },
+      y: { name: 'Years of service', min: 0, max: 25, num: true, unit: ' years', said: (t) => 'with ' + t + ' of service' }
+    },
+    claims: {
+      a: { name: 'Claim amount', min: 0, max: 1000, step: 10, num: true, foldHi: true, said: (t) => 'with a claim amount of ' + t },
+      w: { name: 'Allowed amount', min: 0, max: 1000, step: 10, num: true, foldHi: true, said: (t) => 'with an allowed amount of ' + t },
+      t: { name: 'Claim date', min: 2014, max: MAXY, said: (t) => 'claimed ' + t }
+    }
+  };
+  const SC = () => SCOLS[S.dash];
+  const C = () => SC()[S.col];
+  const nf = (v) => Number(v).toLocaleString('en');
+  const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let dash = null, timer = null;
+
+  const SAY = {
+    range: '<strong>Try it:</strong> drag either end of the slider (the amber bar). Every number box and chart recounts when you <b>let go</b>, not while you drag. Then use the drop-down on its left to switch it from <b>Joined Date</b> to <b>Last day of service</b> or <b>Years of service</b>.',
+    top: '<strong>Try it:</strong> drag <b>show the top</b>. Only the department chart changes; the boxes, the donut and the line stay as they are.',
+    play: '<strong>Try it:</strong> press <b>Play</b>. The whole dashboard steps one year at a time, 2005 to 2026, so you can watch the departments grow and shrink.',
+    own: '<strong>Try it:</strong> you are now the person <b>using</b> the form. The designer saved this dashboard with a slider. Drag it or switch its column, or press <b>+ Add a filter</b>, pick Department or Gender, tick some values and press Apply. The whole dashboard recounts. <b>Reset</b> goes back to the saved dashboard.'
+  };
+  SAY.claims = '<strong>Try it:</strong> the slider starts on <b>Claim amount</b>, a number. Drag the right end down from “1,000 and above” to 500: the few huge test claims drop out and <b>Total claimed</b> becomes believable. Then switch the drop-down to <b>Allowed amount</b> or <b>Claim date</b>.';
+  const REAL = {
+    range: '<b>On the real screen:</b> the designer picks which columns the slider may switch to (dates and numbers in the view), and which one it starts on. Anyone using the form can switch it and drag it, for themselves only. One recount takes about 0.5–3 seconds (longer on big views), which is why it waits for you to let go. Race, religion and marital status charts hide while the slider is narrowed, as they do for any filter.',
+    top: '<b>On the real screen:</b> the server is asked again for this one chart only; the rest of the dashboard is not recounted.',
+    play: '<b>On the real screen:</b> each year is one recount (about 0.5–3 seconds), so a step waits for its numbers; about one year every 2 seconds.',
+    own: '<b>On the real screen:</b> the designer saves the dashboard once. Anyone who can open the form can change the slider and add filters, for themselves only. The column list leaves out pay, contact details and personal columns (race, religion, marital status), as the dashboard does today.'
+  };
+
+  REAL.claims = '<b>On the real screen:</b> for a number, the program sets the slider’s ends from the data. When a few values are extreme, the last step becomes “… and above” (here 1,000), so the slider is not mostly empty track. Otherwise it works like the Staff one: it recounts when you let go, and it is only for the person using the form.';
+
+  // ---------- counting (what the server counter would do) ----------
+  const yr = (r) => r.j ? +r.j.slice(0, 4) : null;
+  const dkey = (v) => v === null || v === undefined || v === '' ? BLANK : v;
+  function groupBy(rows, f) { const m = new Map(); rows.forEach(r => { const k = dkey(f(r)); m.set(k, (m.get(k) || 0) + 1); }); return m; }
+  function bars(m, n) {
+    const ks = [...m.keys()].sort((a, b) => (a === BLANK) - (b === BLANK) || m.get(b) - m.get(a) || String(a).localeCompare(String(b)));
+    const top = ks.slice(0, n), rest = ks.slice(n);
+    const data = top.map(k => ({ key: k, label: k, v: m.get(k), grey: k === BLANK }));
+    if (rest.length) data.push({ key: OTH, label: 'All others (' + rest.length + ')', v: rest.reduce((t, k) => t + m.get(k), 0), grey: true });
+    return { data, total: data.reduce((t, g) => t + g.v, 0) };
+  }
+  const full = () => S.lo === C().min && S.hi === C().max;
+  const val = (r, c) => { const v = r[c]; return v === null || v === undefined || v === '' ? null : SC()[c].num ? +v : +v.slice(0, 4); };
+  const inRange = (r) => {
+    const c = C(), v = val(r, S.col);
+    return v !== null && (c.fold && S.lo === c.min ? true : v >= S.lo) && (c.foldHi && S.hi === c.max ? true : v <= S.hi);
+  };
+  function rangeText() {
+    const c = C(), u = c.unit || '';
+    if (full()) return c.num ? 'All' : 'All years';
+    if (c.num) return c.foldHi && S.hi === c.max ? nf(S.lo) + ' and above' : S.lo === S.hi ? nf(S.hi) + u : nf(S.lo) + ' – ' + nf(S.hi) + u;
+    return c.fold && S.lo === c.min ? S.hi + ' or before' : S.lo === S.hi ? 'in ' + S.lo : S.lo + ' – ' + S.hi;
+  }
+  const said = () => C().said(rangeText());
+  const missing = () => S.R.filter(r => val(r, S.col) === null).length;
+  const noDate = () => S.R.filter(r => !r.j).length;
+  const lineNarrow = () => S.col === 'j' && S.mode !== 'top' && !full();      // the Joined line follows a Joined slider only
+
+  function joinedLine(rows) {
+    if (lineNarrow() && S.lo === S.hi) {
+      return MON.map((m, i) => ({ key: 'm' + i, label: m + ' ' + S.lo, axis: m, v: rows.filter(r => +r.j.slice(5, 7) === i + 1).length }));
+    }
+    const pts = [];
+    for (let y = lineNarrow() ? S.lo : MINY; y <= (lineNarrow() ? S.hi : MAXY); y++) {
+      pts.push(y === MINY ? { key: 'le2000', label: '2000 or before', axis: '≤2000', v: rows.filter(r => yr(r) <= MINY).length }
+                          : { key: String(y), label: String(y), axis: String(y), v: rows.filter(r => yr(r) === y).length });
+    }
+    return pts;
+  }
+
+  // A: a filter the person using the form added (values of a column, or a range of years)
+  const COLS = { d: 'Department', s: 'Gender', e: 'Last day of service' };
+  const pass = (f, r) => f.vals ? f.vals.includes(dkey(r[f.col])) : (r[f.col] && +r[f.col].slice(0, 4) >= f.lo && +r[f.col].slice(0, 4) <= f.hi);
+  const ownOn = () => S.mode === 'own' && S.uf.length > 0;
+  function rowsNow() {
+    if (S.mode === 'top' || S.mode === 'play') return S.R;
+    let rows = full() ? S.R : S.R.filter(inRange);
+    if (S.mode === 'own') rows = rows.filter(r => S.uf.every(f => pass(f, r)));
+    return rows;
+  }
+
+  function staffNow() {
+    const rows = rowsNow();
+    const working = rows.filter(r => !r.e || r.e > TODAY).length;
+    const scope = ownOn() ? 'matching the slider and your filters' : S.mode !== 'top' && !full() ? said() : 'everyone in the view';
+    const boxes = [
+      { label: 'Employees', count: 'rows', value: rows.length, sub: scope },
+      { label: 'Still working', count: 'rows', value: working, sub: 'no last day of service yet' },
+      { label: 'Left', count: 'rows', value: rows.length - working, sub: 'have a last day of service' }
+    ];
+    const n = S.mode === 'top' ? S.top : 8;
+    const why = ownOn() ? 'Only people ' + scope : S.mode !== 'top' && !full() ? 'Only people who ' + scope : 'Every employee in the view';
+    const charts = [
+      Object.assign({ id: 'c1', chart: 'barsAcross', by: 'ORG_UNIT_DESC', count: 'rows', title: 'Employees by department' + (S.mode === 'top' ? ', top ' + S.top : ''), why, unit: 'employees', width: 6, row: 0 }, bars(groupBy(rows, r => r.d), n)),
+      Object.assign({ id: 'c2', chart: 'donut', by: 'EMPE_SEX', count: 'rows', title: 'Employees by gender', why, unit: 'employees', width: 6, row: 0 }, bars(groupBy(rows, r => r.s), 6)),
+      { id: 'c3', chart: 'line', by: 'CMMC_DATE', count: 'rows', title: (lineNarrow() && S.lo === S.hi ? 'Joined each month of ' + S.lo : 'Joined each year'), why: noDate() + ' employees have no Joined Date and are not on this line', unit: 'employees', width: 12, row: 1, total: 0, points: joinedLine(rows.filter(r => r.j)) }
+    ];
+    return { rowsAll: rows.length, boxes, charts };
+  }
+
+  function staffInYear() {
+    const Y = S.year, end = Y + '-12-31', R = S.R;
+    const at = (y) => R.filter(r => r.j && r.j <= y + '-12-31' && (!r.e || r.e > y + '-12-31'));
+    const here = at(Y);
+    const joined = R.filter(r => r.j && +r.j.slice(0, 4) === Y).length, left = R.filter(r => r.e && +r.e.slice(0, 4) === Y).length;
+    const boxes = [
+      { label: 'Headcount', count: 'rows', value: here.length, sub: 'at the end of ' + Y },
+      { label: 'Joined', count: 'rows', value: joined, sub: 'in ' + Y },
+      { label: 'Left', count: 'rows', value: left, sub: 'in ' + Y }
+    ];
+    const pts = []; for (let y = MINY; y <= Y; y++) pts.push({ key: String(y), label: 'End of ' + y, axis: String(y), v: at(y).length });
+    const why = 'Working there at the end of ' + Y;
+    const charts = [
+      Object.assign({ id: 'c1', chart: 'barsAcross', by: 'ORG_UNIT_DESC', count: 'rows', title: 'Headcount by department, end of ' + Y, why, unit: 'employees', width: 6, row: 0 }, bars(groupBy(here, r => r.d), 8)),
+      Object.assign({ id: 'c2', chart: 'donut', by: 'EMPE_SEX', count: 'rows', title: 'Headcount by gender, end of ' + Y, why, unit: 'employees', width: 6, row: 0 }, bars(groupBy(here, r => r.s), 6)),
+      { id: 'c3', chart: 'line', by: 'CMMC_DATE', count: 'rows', title: 'Headcount at the end of each year, up to ' + Y, why: 'Grows as the years play', unit: 'employees', width: 12, row: 1, total: 0, points: pts }
+    ];
+    return { rowsAll: here.length, boxes, charts };
+  }
+
+  function claimsNow() {
+    const rows = full() ? S.R : S.R.filter(inRange);
+    const total = rows.reduce((t, r) => t + (r.a || 0), 0);
+    const boxes = [
+      { label: 'Claim lines', count: 'rows', value: rows.length, sub: full() ? 'all claim lines' : said() },
+      { label: 'People', countDistinct: 'EMPE_ID', value: new Set(rows.map(r => r.p)).size, sub: 'who made these claims' },
+      { label: 'Total claimed', sum: 'CLM_AMT', value: Math.round(total * 100) / 100, sub: full() ? 'includes a few huge test claims' : 'of these claim lines' }
+    ];
+    const byType = (f) => { const m = new Map(); rows.forEach(r => { const k = dkey(r.k); m.set(k, (m.get(k) || 0) + f(r)); }); m.forEach((v, k) => m.set(k, Math.round(v * 100) / 100)); return m; };
+    const why = full() ? 'Every claim line' : 'Only claim lines ' + said();
+    const tl = S.col === 't' && !full();
+    let pts;
+    if (tl && S.lo === S.hi) pts = MON.map((m, i) => ({ key: 'm' + i, label: m + ' ' + S.lo, axis: m, v: rows.filter(r => r.t && +r.t.slice(5, 7) === i + 1).length }));
+    else { pts = []; for (let y = tl ? S.lo : 2014; y <= (tl ? S.hi : MAXY); y++) pts.push({ key: String(y), label: String(y), axis: String(y), v: rows.filter(r => r.t && +r.t.slice(0, 4) === y).length }); }
+    const charts = [
+      Object.assign({ id: 'k1', chart: 'barsAcross', by: 'CLM_TYPE_DESC', count: 'rows', title: 'Claim lines by claim type', why, unit: 'claim lines', width: 6, row: 0 }, bars(byType(() => 1), 8)),
+      Object.assign({ id: 'k2', chart: 'barsAcross', by: 'CLM_TYPE_DESC', sum: 'CLM_AMT', title: 'Amount claimed by claim type', why, width: 6, row: 0 }, bars(byType(r => r.a || 0), 8)),
+      { id: 'k3', chart: 'line', by: 'TRNS_DATE', count: 'rows', title: tl && S.lo === S.hi ? 'Claim lines each month of ' + S.lo : 'Claim lines each year', why: 'By claim date', unit: 'claim lines', width: 12, row: 1, total: 0, points: pts }
+    ];
+    return { rowsAll: rows.length, boxes, charts };
+  }
+
+  // ---------- the stand-in for the server ----------
+  function answer() {
+    const a = S.dash === 'claims' ? claimsNow() : S.mode === 'play' ? staffInYear() : staffNow();
+    const V = S.dash === 'claims' ? ['SV_CLM_TRNS_DETL_ALL', 'Claim lines'] : ['SV_EMPE_PROFILE', 'Employee profile'];
+    if (a.rowsAll < 2) return { ok: true, view: V[0], rowsAll: a.rowsAll, rows: a.rowsAll, empty: a.rowsAll === 0, one: a.rowsAll === 1,
+                                message: a.rowsAll ? 'Only one record matches, so there is nothing to chart.' : 'Nothing matches. Widen the slider, or press Clear or Reset.' };
+    const row = (i) => a.charts.filter(x => x.row === i).map(x => ({ id: x.id, chart: x.chart, title: x.title, width: x.width }));
+    const card = { version: 1, view: V[0], fills: {}, people: null, boxes: [], rows: [row(0), row(1)] };
+    return { ok: true, view: V[0], caption: V[1], source: 'list', rowsAll: a.rowsAll, rows: a.rowsAll, by: 'saved', leftOut: [], personal: [],
+             captions: { ORG_UNIT_DESC: 'Department', EMPE_SEX: 'Gender', CMMC_DATE: 'Joined Date', CLM_TYPE_DESC: 'Claim type', TRNS_DATE: 'Claim date' },
+             notes: [], dashboard: card, boxes: a.boxes, charts: a.charts };
+  }
+  const WAIT = { range: 700, top: 120, play: 220, own: 700 };
+  const fetchStandIn = () => new Promise(r => setTimeout(() => r(answer()), WAIT[S.mode]));
+  const recount = () => { if (dash) dash.refresh(); else dash = window.ViewDashboard.mount($('dash'), { view: 'mock', dashboard: null, clickToFilter: false, fetch: fetchStandIn }); };
+
+  // ---------- 1. range filter ----------
+  function showRange(dragging) {
+    const c = C(), span = c.max - c.min, a = (S.lo - c.min) / span * 100, b = (S.hi - c.min) / span * 100;
+    $('fill').style.left = a + '%'; $('fill').style.width = (b - a) + '%';
+    $('e0').textContent = (c.num ? nf(c.min) : c.min) + (c.fold ? ' or before' : c.unit || ''); $('e1').textContent = (c.num ? nf(c.max) : c.max) + (c.foldHi ? ' and above' : c.unit || '');
+    $('rv').textContent = rangeText();
+    $('rclear').disabled = full();
+    const n = rowsNow().length, gone = missing(), name = c.name;
+    const zeros = S.col === 'y' ? S.R.filter(r => r.y === 0).length : 0, N = NOUN[S.dash];
+    const big = c.foldHi ? ' The right end is “' + nf(c.max) + ' and above”: about ' + Math.round(S.R.filter(r => (r[S.col] || 0) < c.max).length / S.R.length * 100) + '% are below ' + nf(c.max) + ', and a few are far bigger (the largest is ' + nf(Math.max(...S.R.map(r => r[S.col] || 0))) + ').' : '';
+    $('rh').innerHTML = dragging ? '<span class="go">Let go to recount…</span>'
+      : ownOn() ? '<b>' + n + '</b> of ' + S.R.length + ' ' + N + ' match the slider and your filters.'
+      : full() ? 'All <b>' + S.R.length + '</b> ' + N + ' are counted' + (gone ? ', including the ' + gone + ' with no ' + name + '.' : '.') + big
+               + (zeros ? ' In the test company ' + zeros + ' people have 0 here.' : '')
+      : '<b>' + n + '</b> of ' + S.R.length + ' ' + N + ' ' + said() + '.' + (gone ? ' The ' + gone + ' with no ' + name + ' are left out while the slider is narrowed.' : '');
+  }
+  function moved(which) {
+    const c = C();
+    let lo = +$('lo').value, hi = +$('hi').value;
+    if (which === 'lo' && lo > hi) lo = hi;
+    if (which === 'hi' && hi < lo) hi = lo;
+    if (c.fold && hi === c.min) hi = c.min + 1;   // "2000 or before" is the left end, not a year of its own
+    if (lo > hi) lo = hi;
+    $('lo').value = lo; $('hi').value = hi; S.lo = lo; S.hi = hi;
+    // the upper handle sits on top unless both are at the right end
+    $('lo').style.zIndex = lo >= c.max - 1 ? 3 : 1; $('hi').style.zIndex = 2;
+  }
+  function toFull() { const c = C(); ['lo', 'hi'].forEach(k => { $(k).min = c.min; $(k).max = c.max; $(k).step = c.step || 1; }); $('lo').value = c.min; $('hi').value = c.max; moved('hi'); }
+  ['lo', 'hi'].forEach(k => {
+    $(k).addEventListener('input', () => { moved(k); showRange(true); });
+    $(k).addEventListener('change', () => { moved(k); showRange(false); recount(); });
+  });
+  $('rclear').addEventListener('click', () => { toFull(); showRange(false); recount(); });
+  // switch the slider to another column: it starts again at full width (no filter)
+  $('scol').addEventListener('change', () => {
+    S.col = $('scol').value; toFull();
+    S.uf = S.uf.filter(f => f.col !== S.col);       // A: a filter of your own on that column gives way to the slider
+    if (S.mode === 'own') showOwn(); else showRange(false);
+    recount();
+  });
+
+  // ---------- 2. top bars ----------
+  $('top').addEventListener('input', () => { S.top = +$('top').value; $('tv').textContent = S.top + ' departments'; recount(); });
+
+  // ---------- 3. play the years ----------
+  function showYear() { $('yv').textContent = S.year; $('yr').value = S.year; }
+  function stop() { clearInterval(timer); timer = null; $('play').textContent = '▶ Play'; }
+  function step() { if (S.year >= MAXY) { stop(); return; } S.year++; showYear(); recount(); }
+  $('play').addEventListener('click', () => {
+    if (timer) { stop(); return; }
+    if (S.year >= MAXY) { S.year = 2005; showYear(); recount(); }
+    $('play').textContent = '❚❚ Pause';
+    timer = setInterval(step, 1400);
+  });
+  $('yr').addEventListener('input', () => { stop(); S.year = +$('yr').value; showYear(); });
+  $('yr').addEventListener('change', () => { S.year = +$('yr').value; showYear(); recount(); });
+
+  // ---------- A. your own filters ----------
+  function chipText(f) {
+    if (!f.vals) return COLS[f.col] + ': ' + (f.lo === f.hi ? f.lo : f.lo + '–' + f.hi);
+    return COLS[f.col] + ': ' + f.vals.slice(0, 2).join(', ') + (f.vals.length > 2 ? ' +' + (f.vals.length - 2) + ' more' : '');
+  }
+  function showOwn() {
+    $('ufs').innerHTML = S.uf.length ? S.uf.map((f, i) => '<span class="uchip"><span title="' + esc(chipText(f)) + '">' + esc(chipText(f)) + '</span><button type="button" data-rm="' + i + '" aria-label="Remove filter ' + esc(chipText(f)) + '">×</button></span>').join('')
+                                     : '<span class="none">None yet: the dashboard is as the designer saved it.</span>';
+    $('ureset').disabled = !S.uf.length && full() && S.col === 'j';
+    showRange(false);
+  }
+  function editor() {
+    const c = $('acol').value; $('aok').disabled = true;
+    if (!c) { $('aed').innerHTML = ''; return; }
+    if (c === 'e') {
+      const ys = []; for (let y = MAXY; y >= 2005; y--) ys.push('<option>' + y + '</option>');
+      $('aed').innerHTML = '<div class="yrs">Left between <select id="ylo" aria-label="From year">' + ys.slice().reverse().join('') + '</select> and <select id="yhi" aria-label="To year">' + ys.join('') + '</select></div>' +
+                           '<span class="none">People with no last day of service are left out.</span>';
+      $('aok').disabled = false; return;
+    }
+    const m = groupBy(S.R, r => r[c]), ks = [...m.keys()].sort((a, b) => m.get(b) - m.get(a) || String(a).localeCompare(String(b)));
+    const had = (S.uf.find(f => f.col === c) || {}).vals || [];
+    $('aed').innerHTML = (ks.length > 8 ? '<input type="search" id="afind" placeholder="Find a ' + COLS[c].toLowerCase() + '…" aria-label="Find a value">' : '') +
+      '<div class="vals" id="avals">' + ks.map(k => '<label><input type="checkbox" value="' + esc(k) + '"' + (had.includes(k) ? ' checked' : '') + '>' + esc(k) + '<i>' + m.get(k) + '</i></label>').join('') + '</div>';
+    $('aok').disabled = !had.length;
+  }
+  $('uadd').addEventListener('click', () => {
+    $('opt-e').disabled = S.col === 'e'; $('opt-e').textContent = 'Last day of service' + (S.col === 'e' ? ' (it is the slider above)' : '');
+    $('opt-j').textContent = 'Joined Date (' + (S.col === 'j' ? 'it is the slider above' : 'switch the slider to it') + ')';
+    $('addp').hidden = false; $('acol').value = ''; editor(); $('acol').focus(); });
+  $('acancel').addEventListener('click', () => { $('addp').hidden = true; });
+  $('acol').addEventListener('change', editor);
+  $('aed').addEventListener('input', (e) => {
+    if (e.target.id === 'afind') { const q = e.target.value.toLowerCase(); $('avals').querySelectorAll('label').forEach(l => { l.hidden = !l.textContent.toLowerCase().includes(q); }); }
+    if (e.target.type === 'checkbox') $('aok').disabled = !$('avals').querySelector('input:checked');
+  });
+  $('aok').addEventListener('click', () => {
+    const c = $('acol').value; let f;
+    if (c === 'e') { const a = +$('ylo').value, b = +$('yhi').value; f = { col: c, lo: Math.min(a, b), hi: Math.max(a, b) }; }
+    else f = { col: c, vals: [...$('avals').querySelectorAll('input:checked')].map(x => x.value) };
+    S.uf = S.uf.filter(x => x.col !== c).concat([f]);         // one filter per column: a new one replaces the old
+    $('addp').hidden = true; showOwn(); recount();
+  });
+  $('ufs').addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (!b) return; S.uf.splice(+b.dataset.rm, 1); showOwn(); recount(); });
+  $('ureset').addEventListener('click', () => { S.uf = []; S.col = FIRST[S.dash]; $('scol').value = S.col; toFull(); $('addp').hidden = true; showOwn(); recount(); });
+  ['lo', 'hi'].forEach(k => $(k).addEventListener('change', () => { if (S.mode === 'own') showOwn(); }));
+  $('rclear').addEventListener('click', () => { if (S.mode === 'own') showOwn(); });
+
+  // ---------- the mock-up's own buttons ----------
+  function useMode(m) {
+    stop();
+    S.mode = m;
+    ['range', 'top', 'play', 'own'].forEach(k => { $('m-' + k).setAttribute('aria-pressed', String(k === m)); $('p-' + k).hidden = k !== m; });
+    if (m === 'own') $('p-range').hidden = false;              // the designer's saved slider stays, with the person's own filters under it
+    $('rsaved').hidden = m !== 'own';
+    document.body.className = 'm-' + m;
+    const sk = S.dash === 'claims' ? 'claims' : m;
+    $('say').innerHTML = SAY[sk]; $('real').innerHTML = REAL[sk];
+    if (m === 'own') showOwn(); else showRange(false);
+    recount();
+  }
+  ['range', 'top', 'play', 'own'].forEach(k => $('m-' + k).addEventListener('click', () => useMode(k)));
+
+  function useDash(d) {
+    S.dash = d; S.R = DATA[d]; S.col = FIRST[d]; S.uf = [];
+    ['staff', 'claims'].forEach(k => $('d-' + k).setAttribute('aria-pressed', String(k === d)));
+    ['top', 'play', 'own'].forEach(k => { $('m-' + k).hidden = d !== 'staff'; });
+    $('title').textContent = d === 'staff' ? 'Staff dashboard' : 'Claims dashboard';
+    $('scol').innerHTML = Object.keys(SC()).map(k => '<option value="' + k + '">' + esc(SC()[k].name) + '</option>').join('');
+    $('scol').value = S.col; toFull();
+    if (dash) { dash.destroy(); dash = null; $('dash').innerHTML = ''; }
+    useMode('range');
+  }
+  ['staff', 'claims'].forEach(k => $('d-' + k).addEventListener('click', () => useDash(k)));
+
+  const load = (f) => fetch(f).then(r => r.text()).then(t => JSON.parse(t.replace(/^\uFEFF/, '').trim()));
+  Promise.all([load('staff.json'), load('claims.json')]).then(([st, cl]) => {
+    DATA.staff = st; DATA.claims = cl; S.R = st;
+    $('fine').textContent = 'Real numbers from the test company (SDA), read 17 Dec 2026, with no names, employee IDs or claim text. Staff: ' + st.length + ' employees; department is each person\'s current one. Claims: ' + cl.length + ' claim lines of ' + new Set(cl.map(r => r.p)).size + ' people.';
+    toFull(); showRange(false); showYear();
+    useMode('range');
+  }, () => { $('fine').textContent = 'The records did not load. Reload the page.'; });
+}
+</script>
+</body>
+</html>

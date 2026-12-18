@@ -102,6 +102,13 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
                     var notes = new List<string>();
                     DashCard card;
                     var saved = req["dashboard"] as JObject;
+                    // the Form Builder's slider "Pick columns" list ({ view, dashboard, sliderList:true }, 17-Dec-2026): nothing counted
+                    if (Flag(req["sliderList"]))
+                    {
+                        var lc = saved != null ? DashCard.Parse(saved, v, notes) : DashboardPicker.Pick(db, v, compCode, all);
+                        res["slider"] = SliderList(db, v, compCode, all, lc);
+                        return Done(res, db, sw);
+                    }
                     // the Design window's "Add a chart" list: { view, dashboard, suggestOnly:true } -> { more:[chart, ...] }, nothing counted.
                     // With ownColumns:true it also carries the boxes of "Make my own chart" (the columns, the years) as { own }.
                     if (req["suggestOnly"] != null && req["suggestOnly"].Type == JTokenType.Boolean && (bool)req["suggestOnly"])
@@ -127,6 +134,14 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
 
                     var filters = ownReq != null ? new List<Filter>() : ParseFilters(req["filters"], card, v, out err);
                     if (filters == null) return Fail(err);
+                    // the slider (17-Dec-2026): its range filters every box and chart; what it draws is added after the counts
+                    SliderAsk slider = null;
+                    if (ownReq == null && req["slider"] is JObject sj)
+                    {
+                        slider = SliderStart(db, v, compCode, all, sj, card, out err);
+                        if (slider == null && err != null) return Fail(err);
+                        if (slider != null && slider.Range != null) filters.Add(slider.Range);
+                    }
 
                     var x = new Ctx { Db = db, V = v, Comp = compCode, Card = card, Filters = filters };
                     var plan = Plan(x);
@@ -134,6 +149,7 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
                     res["boxes"] = Boxes(x, plan, out rows);
                     res["rows"] = rows;
                     res["charts"] = Charts(x, plan, notes);
+                    if (slider != null) res["slider"] = SliderAnswer(x, slider, rows);
                     // 14-Dec-2026: why a balance total is each one's latest figure (the own chart's notes already say it)
                     string balNote = ownReq != null ? null : DashSql.BalanceNote(v, card);
                     if (balNote != null) notes.Insert(0, balNote);
@@ -286,6 +302,24 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
                     a = new DateTime(d.InForce.Value, 1, 1); b = a.AddYears(1);
                     string u = DashSql.Q(d.Until);
                     return "(" + q + " IS NOT NULL AND " + q + " < " + w.Param(b) + " AND (" + u + " IS NULL OR " + u + " >= " + w.Param(a) + "))";
+                }
+                if (d.IsRange)
+                {
+                    // the slider's range (17-Dec-2026): blanks are never in it
+                    var parts = new List<string>();
+                    if (d.DMin.HasValue || d.DMax.HasValue || d.DBelow.HasValue)
+                    {
+                        if (d.DMin.HasValue) parts.Add(q + " >= " + w.Param(d.DMin.Value));
+                        if (d.DMax.HasValue) parts.Add(q + " < " + w.Param(d.DMax.Value.AddDays(1)));
+                        if (d.DBelow.HasValue) parts.Add(q + " < " + w.Param(d.DBelow.Value));
+                        return "(" + string.Join(" AND ", parts) + ")";
+                    }
+                    string n = DashSql.Num(Col(d.Col));
+                    parts.Add(q + " IS NOT NULL");
+                    if (d.NMin.HasValue) parts.Add(n + " >= " + w.Param(d.NMin.Value));
+                    if (d.NMax.HasValue) parts.Add(n + " <= " + w.Param(d.NMax.Value));
+                    if (d.NBelow.HasValue) parts.Add(n + " < " + w.Param(d.NBelow.Value));
+                    return "(" + string.Join(" AND ", parts) + ")";
                 }
                 if (d.Year.HasValue) { a = new DateTime(d.Year.Value, 1, 1); b = a.AddYears(1); }
                 else if (d.Month != null) { a = DateTime.ParseExact(d.Month, "yyyy-MM", CultureInfo.InvariantCulture); b = a.AddMonths(1); }

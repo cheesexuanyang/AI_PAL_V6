@@ -1,0 +1,15 @@
+SET NOCOUNT ON;
+-- slider prototype data (test company SDA): no names, no employee IDs, no free text; ages rounded to whole years
+DECLARE @s NVARCHAR(MAX) = (
+ SELECT CONVERT(char(10),e.EMPE_CMMC_DATE,120) j, CONVERT(char(10),e.EMPE_END_DATE,120) e, e.EMPE_SEX s, o.ORG_UNIT_DESC d,
+        CAST(ROUND(e.EMPE_AGE,0) AS int) a, CAST(e.YR_OF_SRVC AS float) y, CAST(e.MO_OF_SRVC AS float) mo,
+        CONVERT(char(10),e.RETIRE_DUE_DATE,120) rd, CONVERT(char(10),e.RETIRE_OPT_DATE,120) ro,
+        CONVERT(char(10),e.PERM_RES_DATE,120) pr, CONVERT(char(10),e.PERM_EXPY_DATE,120) px,
+        CONVERT(char(10),e.ISUE_DATE,120) id, CONVERT(char(10),e.WK_PMT_ISUE,120) wi, CONVERT(char(10),e.WK_PMT_EXPY,120) wx,
+        CONVERT(char(10),e.EMPT_PASS_ISUE,120) pi, CONVERT(char(10),e.EMPT_PASS_EXPY,120) pe,
+        CONVERT(char(10),e.CITZS_GRNT_DATE,120) cg, CONVERT(char(10),e.NS_START_DATE,120) ns, CONVERT(char(10),e.NS_END_DATE,120) ne,
+        CAST(e.NS_LEN AS float) nl, CONVERT(char(10),e.ATTAIN_DATE,120) at
+ FROM SV_EMPE_PROFILE e LEFT JOIN SV_PGRS_MGT_SAL_CURR p ON p.COMP_CODE=e.COMP_CODE AND p.EMPE_ID=e.EMPE_ID
+ LEFT JOIN SV_ORG_UNIT_DESC o ON o.COMP_CODE=e.COMP_CODE AND o.ORG_UNIT_CODE=p.ORG_UNIT
+ WHERE e.COMP_CODE='SDA' ORDER BY NEWID() FOR JSON PATH);
+SELECT ISNULL(@s, N'[]');

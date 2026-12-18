@@ -44,8 +44,25 @@ app.MapPost("/api/show", async (HttpRequest req) =>
     var body = Newtonsoft.Json.Linq.JObject.Parse(await new StreamReader(req.Body).ReadToEndAsync());
     string field = (string)body["field"];
     Newtonsoft.Json.Linq.JObject res;
+    // the slider (17-Dec-2026): what DashboardShow.SliderAsk makes from an item with Slider on - the item's columns and starting column
+    // (test items below) with the reader's column and range
+    Func<string[], string, Newtonsoft.Json.Linq.JObject> slider = (cols, start) =>
+    {
+        var a = new Newtonsoft.Json.Linq.JObject { ["cols"] = new Newtonsoft.Json.Linq.JArray(cols), ["start"] = start };
+        if (body["slider"] is Newtonsoft.Json.Linq.JObject r)
+            foreach (var k in new[] { "col", "min", "max", "below" })
+                if (r[k] != null && r[k].Type != Newtonsoft.Json.Linq.JTokenType.Null && r[k].Type != Newtonsoft.Json.Linq.JTokenType.Object && r[k].Type != Newtonsoft.Json.Linq.JTokenType.Array) a[k] = r[k];
+        return a;
+    };
     if (body["query"] is Newtonsoft.Json.Linq.JObject q)     // Ad Hoc: a dashboard that follows the query on the screen (the reader may run any query here)
-        res = DashboardShow.ForQuery(cn, comp, new Newtonsoft.Json.Linq.JObject { ["type"] = q["type"], ["id"] = q["id"], ["params"] = body["params"] }, body["filters"], m => true);
+        res = DashboardShow.ForQuery(cn, comp, new Newtonsoft.Json.Linq.JObject { ["type"] = q["type"], ["id"] = q["id"], ["params"] = body["params"] }, body["filters"], m => true,
+                                     false, field == "noslider" ? null : slider(new string[0], ""));
+    else if (field == "slider")      // the prototype's staff form: Employee Commencing Date, End Date and Age, opening on the first
+        res = DashboardShow.Count(cn, comp, "SV_EMPE_PROFILE", null, body["filters"], null, null, false, slider(new[] { "EMPE_CMMC_DATE", "EMPE_END_DATE", "EMPE_AGE" }, "EMPE_CMMC_DATE"));
+    else if (field == "sliderpicks")  // no columns picked: the program picks
+        res = DashboardShow.Count(cn, comp, "SV_EMPE_PROFILE", null, body["filters"], null, null, false, slider(new string[0], ""));
+    else if (field == "sliderone")    // one column only
+        res = DashboardShow.Count(cn, comp, "SV_EMPE_PROFILE", null, body["filters"], null, null, false, slider(new[] { "EMPE_AGE" }, ""));
     else if (field == "designed")
     {
         Newtonsoft.Json.Linq.JObject design;

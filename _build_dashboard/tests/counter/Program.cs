@@ -151,6 +151,164 @@ class Program
     static string Notes(JObject r) { return string.Join(" | ", (r["notes"] as JArray ?? new JArray()).Select(n => (string)n)); }
     static double DataSum(JObject c) { return c == null || c["data"] == null ? double.NaN : c["data"].Sum(d => (double)d["v"]); }
     static double Step(double p90) { if (!(p90 > 0)) return 0; double raw = p90 / 5, e = Math.Pow(10, Math.Floor(Math.Log10(raw))), m = raw / e; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * e; }
+    // ---------- the slider (17-Dec-2026): every number against SQL written here on its own ----------
+    static JObject Sl(string view, JObject slider, JObject dashboard = null, JArray filters = null)
+    {
+        var req = new JObject { ["view"] = view };
+        if (slider != null) req["slider"] = slider;
+        if (dashboard != null) req["dashboard"] = dashboard;
+        if (filters != null) req["filters"] = filters;
+        return DashboardCounter.Run(Cn, "SDA", req, null);
+    }
+    static long Sum(JToken counts, int from = 0, int to = int.MaxValue)
+    {
+        long s = 0; int i = 0;
+        foreach (var c in (JArray)counts) { if (i >= from && i < to) s += (long)c; i++; }
+        return s;
+    }
+    static int SliderChecks()
+    {
+        const string P = "SV_EMPE_PROFILE", W = " FROM dbo.SV_EMPE_PROFILE WHERE COMP_CODE = 'SDA'";
+        long all = Scalar("SELECT COUNT(*)" + W);
+        var none = Sl(P, null);
+        Check((bool)none["ok"] && none["slider"] == null, "SL-0 no slider asked (every form saved before): no slider in the answer");
+
+        // 1. the program's picks
+        var a = Sl(P, new JObject());
+        var s = (JObject)a["slider"];
+        var cols = ((JArray)s["cols"]).Select(c => (string)c["col"]).ToList();
+        Console.WriteLine("      picks: " + string.Join(", ", ((JArray)s["cols"]).Select(c => c["col"] + " (" + c["caption"] + ", " + c["kind"] + ")")) + "; " + a["ms"] + " ms vs " + none["ms"] + " ms without");
+        Check((bool)a["ok"] && cols.Count >= 1 && cols.Count <= 4 && (string)s["col"] == cols[0] && s["range"] == null && (long)a["rows"] == all, "SL-1 the program picks 1-4 columns and opens on the first, full range (" + a["rows"] + " of " + all + ")");
+        bool filled = cols.All(c =>
+        {
+            string kind = (string)((JArray)s["cols"]).First(x => (string)x["col"] == c)["kind"];
+            long n = Scalar("SELECT COUNT(*)" + W + " AND " + c + " IS NOT NULL" + (kind == "number" ? " AND " + c + " <> 0" : ""));
+            return n >= 0.3 * all && (kind == "date" || kind == "number");
+        });
+        Check(filled, "SL-2 each pick is a date or a number that at least 30% of the records have (a number: other than 0)");
+        var line = ((JArray)a["dashboard"]["rows"]).SelectMany(r => r).FirstOrDefault(c => (string)c["chart"] == "line");
+        Check(line == null || cols[0] == (string)line["by"], "SL-3 the line chart's date comes first (" + (line == null ? "no line chart" : (string)line["by"]) + ")");
+        Check(Sum(s["counts"]) + (long)s["blank"] == all && (long)s["all"] == all && (long)s["total"] == all,
+              "SL-4 the little bars + the blanks = every record (" + Sum(s["counts"]) + " + " + s["blank"] + " = " + all + "); all and total " + s["all"] + "/" + s["total"]);
+
+        // 2. the designer's columns, Employee Commencing Date by year
+        const string J = "EMPE_CMMC_DATE";
+        var des = new JObject { ["cols"] = new JArray("EMPE_CMMC_DATE", "EMPE_END_DATE", "EMPE_AGE"), ["start"] = "EMPE_CMMC_DATE" };
+        var b = Sl(P, des);
+        var bs = (JObject)b["slider"];
+        long y0 = Scalar("SELECT YEAR(MIN(" + J + "))" + W), y1 = Scalar("SELECT YEAR(MAX(" + J + "))" + W), blankJ = Scalar("SELECT COUNT(*)" + W + " AND " + J + " IS NULL");
+        Check(((JArray)bs["cols"]).Count == 3 && (string)bs["col"] == J && (string)bs["unit"] == "year" && (long)bs["blank"] == blankJ &&
+              ((bool)bs["foldLo"] || (long)(double)bs["lo"] == y0) && ((bool)bs["foldHi"] || (long)(double)bs["hi"] == y1) &&
+              (string)bs["first"] == Scalar("SELECT CONVERT(int, CONVERT(char(8), MIN(" + J + "), 112))" + W).ToString().Insert(4, "-").Insert(7, "-"),
+              "SL-5 the designer's 3 columns; " + J + " by year " + bs["lo"] + (((bool)bs["foldLo"]) ? " (folded)" : "") + " - " + bs["hi"] + (((bool)bs["foldHi"]) ? " (folded)" : "") +
+              " (SQL " + y0 + "-" + y1 + "), " + blankJ + " blank, first " + bs["first"]);
+        // the bars per year against SQL
+        double lo = (double)bs["lo"]; var counts = (JArray)bs["counts"]; bool barsOk = true;
+        for (int i = 1; i < counts.Count - 1; i++)
+        {
+            long yr = (long)lo + i;
+            if ((long)counts[i] != Scalar("SELECT COUNT(*)" + W + " AND YEAR(" + J + ") = " + yr)) { barsOk = false; Console.WriteLine("      year " + yr + ": " + counts[i]); }
+        }
+        Check(barsOk, "SL-6 the little bars match SQL year by year (" + counts.Count + " years)");
+
+        // 3. the ranges people send
+        var r1 = Sl(P, new JObject(des) { ["col"] = J, ["min"] = "2015-01-01", ["below"] = "2023-01-01" });
+        long q1 = Scalar("SELECT COUNT(*)" + W + " AND " + J + " >= '2015-01-01' AND " + J + " < '2023-01-01'");
+        Check((bool)r1["ok"] && (long)r1["rows"] == q1 && r1["slider"]["range"] != null && (long)r1["slider"]["total"] == all, "SL-7 2015 - 2022: " + r1["rows"] + " (SQL " + q1 + "; the prototype said 120); total before the slider " + r1["slider"]["total"]);
+        Check(r1["slider"]["counts"].ToString(Formatting.None) == bs["counts"].ToString(Formatting.None), "SL-8 the little bars do not follow the slider (same as at full range)");
+        var r2 = Sl(P, new JObject(des) { ["col"] = J, ["min"] = "2025-04-01", ["max"] = "2026-03-31" });
+        long q2 = Scalar("SELECT COUNT(*)" + W + " AND " + J + " >= '2025-04-01' AND " + J + " < '2026-04-01'");
+        Check((bool)r2["ok"] && (long)r2["rows"] == q2, "SL-9 typed 1 Apr 2025 - 31 Mar 2026 (the last day counts): " + r2["rows"] + " (SQL " + q2 + "; prototype 12)");
+        var r3 = Sl(P, new JObject(des) { ["col"] = "EMPE_END_DATE", ["min"] = "1900-01-01" });
+        long q3 = Scalar("SELECT COUNT(*)" + W + " AND EMPE_END_DATE IS NOT NULL");
+        Check((bool)r3["ok"] && (long)r3["rows"] == q3 && (string)r3["slider"]["col"] == "EMPE_END_DATE", "SL-10 blanks are left out while narrowed: " + r3["rows"] + " with an end date (SQL " + q3 + ")");
+        var r4 = Sl(P, new JObject(des) { ["col"] = "EMPE_AGE", ["min"] = 21, ["below"] = 36 });
+        long q4 = Scalar("SELECT COUNT(*)" + W + " AND EMPE_AGE >= 21 AND EMPE_AGE < 36");
+        var s4 = (JObject)r4["slider"];
+        long bars4 = 0; double lo4 = (double)s4["lo"], st4 = (double)s4["step"]; int k4 = 0;
+        foreach (var c in (JArray)s4["counts"]) { double v = lo4 + k4 * st4; if (v >= 21 && v < 36) bars4 += (long)c; k4++; }
+        Check((bool)r4["ok"] && (long)r4["rows"] == q4 && (string)s4["unit"] == "num" && (bars4 == q4 || st4 != 1),
+              "SL-11 Age 21 up to 36: " + r4["rows"] + " (SQL " + q4 + "); the little bars 21-35 add up to " + bars4 + "; steps of " + st4 + " from " + lo4 + (((bool)s4["foldHi"]) ? " (top folded)" : ""));
+        // a click with the slider: the bars follow the click, the range and the click both count
+        var ch = ((JArray)a["charts"]).First(c => c["data"] != null && !(bool)(c["personal"] ?? false) && c["data"].Count() > 1);
+        var click = new JArray(new JObject { ["chart"] = ch["id"], ["where"] = ch["data"][0]["where"] });
+        var c0 = Sl(P, new JObject(des), (JObject)a["dashboard"], click);
+        var c1 = Sl(P, new JObject(des) { ["col"] = J, ["min"] = "2015-01-01", ["below"] = "2023-01-01" }, (JObject)a["dashboard"], click);
+        var cs = (JObject)c0["slider"]; int i15 = (int)(2015 - (double)cs["lo"]), i23 = (int)(2023 - (double)cs["lo"]);
+        Check((bool)c1["ok"] && (long)c1["rows"] < (long)r1["rows"] && (long)c1["rows"] == Sum(cs["counts"], i15, i23) && (long)c1["slider"]["total"] == (long)c0["rows"] && (long)cs["all"] == all,
+              "SL-12 click " + ch["title"] + " = " + ch["data"][0]["label"] + " with 2015 - 2022: " + c1["rows"] + " = the clicked bars 2015-2022 (" + Sum(cs["counts"], i15, i23) + "); total " + c1["slider"]["total"] + " = the click alone (" + c0["rows"] + ")");
+        // the number boxes follow the slider
+        var rowBox1 = ((JArray)r1["boxes"]).FirstOrDefault(x => (string)x["count"] == "rows" && x["where"] == null);
+        Check(rowBox1 == null || (long)(double)rowBox1["value"] == q1, "SL-13 the row box counts the slider's range (" + (rowBox1 == null ? "no row box" : rowBox1["label"] + " " + rowBox1["value"]) + ")");
+
+        // 4. what is refused or left out
+        var e1 = Sl(P, new JObject(des) { ["col"] = J, ["min"] = "2015-13-01" });
+        var e2 = Sl(P, new JObject(des) { ["col"] = J, ["max"] = "2020-01-01", ["below"] = "2021-01-01" });
+        var e3 = Sl(P, new JObject(des) { ["col"] = J, ["min"] = "1800-01-01" });
+        var e4 = Sl(P, new JObject(des) { ["col"] = "EMPE_AGE", ["min"] = "abc" });
+        var e5 = Sl(P, new JObject(des) { ["col"] = J, ["min"] = "2022-01-01", ["max"] = "2015-01-01" });
+        Check(new[] { e1, e2, e3, e4, e5 }.All(e => !(bool)e["ok"] && ((string)e["error"]).StartsWith("The slider's range cannot be used")),
+              "SL-14 bad ranges are refused: " + string.Join(" | ", new[] { e1, e2, e3, e4, e5 }.Select(e => ((string)e["error"]).Replace("The slider's range cannot be used: ", ""))));
+        var n1 = Sl(P, new JObject { ["cols"] = new JArray(J), ["start"] = J, ["col"] = "EMPE_AGE", ["min"] = 30 });
+        Check((bool)n1["ok"] && (long)n1["rows"] == all && (string)n1["slider"]["col"] == J && n1["slider"]["range"] == null, "SL-15 a column the designer did not offer: its range is not applied (" + n1["rows"] + " rows)");
+
+        JObject list;
+        { var req = new JObject { ["view"] = P, ["sliderList"] = true }; list = (JObject)DashboardCounter.Run(Cn, "SDA", req, null)["slider"]; }
+        var notOff = (JArray)list["notOffered"]; var offered = (JArray)list["offered"];
+        Console.WriteLine("      offered " + offered.Count + ": " + string.Join(", ", offered.Select(o => o["col"] + " " + o["has"] + (((long)o["zeros"]) > 0 ? "/" + o["zeros"] + " zeros" : "") + ((bool)o["pick"] ? " *" : ""))));
+        Console.WriteLine("      not offered " + notOff.Count + ": " + string.Join("; ", notOff.Select(o => o["col"] + " (" + o["why"] + ")")));
+        long hasJ = Scalar("SELECT COUNT(*)" + W + " AND " + J + " IS NOT NULL");
+        Check(offered.Any(o => (string)o["col"] == J && (long)o["has"] == hasJ) && ((JArray)list["picks"]).Select(x => (string)x).SequenceEqual(cols) && (long)list["rows"] == all,
+              "SL-16 the Form Builder's list: " + J + " has " + hasJ + " (SQL), the program's picks are marked and match SL-1, " + list["rows"] + " rows");
+        var bad = notOff.Select(o => (string)o["col"]).ToList();
+        var nb = Sl(P, new JObject { ["cols"] = new JArray(bad.Concat(new[] { J }).Cast<object>().ToArray()) });
+        var left = ((JArray)nb["slider"]["cols"]).Select(c => (string)c["col"]).ToList();
+        var sens = notOff.Where(o => ((string)o["why"]).StartsWith("sensitive") || (string)o["why"] == "personal").Select(o => (string)o["col"]).ToList();
+        Check((bool)nb["ok"] && sens.Count > 0 && !left.Intersect(sens).Any() && left.Count <= 8, "SL-17 the designer names the " + bad.Count + " columns not offered: the sensitive or personal ones (" + string.Join(", ", sens) + ") are never used; at most 8 kept: " +
+              string.Join(", ", ((JArray)nb["slider"]["cols"]).Select(c => (string)c["col"])));
+
+        // 5. Ad Hoc: the program picks from the query's columns; months for "this year" queries
+        Func<string, bool> any = m => true;
+        Func<string, JObject, JObject> q = (id, sl) => DashboardShow.ForQuery(Cn, "SDA", new JObject { ["type"] = "BRWS", ["id"] = id, ["params"] = new JObject() }, null, any, false, sl);
+        var med = q("2612000022", new JObject { ["cols"] = new JArray("EMPE_AGE") });
+        var ms = (JObject)med["slider"];
+        Console.WriteLine("      medical query: " + med["view"] + ", picks " + (ms == null ? "none" : string.Join(", ", ((JArray)ms["cols"]).Select(c => c["col"] + " (" + c["caption"] + ")"))) + " " + med["error"]);
+        Check((bool)med["ok"] && ms != null && !((JArray)ms["cols"]).Any(c => (string)c["col"] == "EMPE_AGE") && ((JArray)ms["cols"]).All(c => ((string)c["caption"]).Any(char.IsLower)),
+              "SL-18 an Ad Hoc query: the program picks (the item's columns are not used), names in capitals shown as words");
+        var mcols = ((JArray)ms["cols"]).Select(c => (string)c["col"]).ToList();
+        string days = mcols.FirstOrDefault(c => c == "CUR_APLN_AMT");
+        if (days != null)
+        {
+            var d5 = q("2612000022", new JObject { ["col"] = days, ["min"] = 5 });
+            long qd = Scalar("SELECT COUNT(*) FROM dbo.AV_SV_RPT_MEDICAL_LEAVE WHERE COMP_CODE = 'SDA' AND CUR_APLN_AMT >= 5");
+            Check((bool)d5["ok"] && (long)d5["rows"] == qd, "SL-19 medical Days 5 and above: " + d5["rows"] + " (SQL " + qd + "; prototype 7)");
+        }
+        else Check(false, "SL-19 the medical query's Days (CUR_APLN_AMT) is not among the picks: " + string.Join(", ", mcols));
+        var app = q("2612000017", new JObject());
+        var aps = (JObject)app["slider"];
+        Check((bool)app["ok"] && aps != null && (string)aps["unit"] == "month", "SL-20 this year's leave applications: steps of a month (" + (aps == null ? "-" : aps["col"] + " " + aps["unit"] + " " + aps["lo"] + "-" + aps["hi"]) + ")");
+        if (aps != null)
+        {
+            string ac = (string)aps["col"];
+            var fj = q("2612000017", new JObject { ["col"] = ac, ["min"] = "2026-02-01", ["below"] = "2026-07-01" });
+            var jn = q("2612000017", new JObject { ["col"] = ac, ["min"] = "2026-06-01", ["below"] = "2026-07-01" });
+            string AW = " FROM dbo.AV_THIS_YEAR_S_LEAVE_APPLICATIONS_BY_LEAVE WHERE COMP_CODE = 'SDA' AND " + ac;
+            long qfj = Scalar("SELECT COUNT(*)" + AW + " >= '2026-02-01' AND " + ac + " < '2026-07-01'"), qjn = Scalar("SELECT COUNT(*)" + AW + " >= '2026-06-01' AND " + ac + " < '2026-07-01'");
+            Check((bool)fj["ok"] && (long)fj["rows"] == qfj && (long)jn["rows"] == qjn, "SL-21 Feb - Jun 2026: " + fj["rows"] + " (SQL " + qfj + "; prototype 117), June only " + jn["rows"] + " (SQL " + qjn + "; prototype 45)");
+        }
+
+        // 6. the item's settings as the server reads them (DashboardShow.SliderAsk, the XML the Engine writes)
+        var ask = typeof(DashboardShow).GetMethod("SliderAsk", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        var x1 = System.Xml.Linq.XDocument.Parse("<CONTROL><V6View>SV_EMPE_PROFILE</V6View><V6Slider>Y</V6Slider><V6SliderColumns>EMPE_CMMC_DATE, EMPE_AGE</V6SliderColumns><V6SliderStartsOn>EMPE_AGE</V6SliderStartsOn></CONTROL>").Root;
+        var x0 = System.Xml.Linq.XDocument.Parse("<CONTROL><V6View>SV_EMPE_PROFILE</V6View></CONTROL>").Root;
+        var k1 = (JObject)ask.Invoke(null, new object[] { x1, JObject.Parse("{\"col\":\"EMPE_AGE\",\"min\":30,\"max\":{\"x\":1},\"cols\":[\"HACK\"]}") });
+        var k0 = (JObject)ask.Invoke(null, new object[] { x0, JObject.Parse("{\"col\":\"EMPE_AGE\",\"min\":30}") });
+        Check(k0 == null && k1 != null && k1["cols"].ToString(Formatting.None) == "[\"EMPE_CMMC_DATE\",\"EMPE_AGE\"]" && (string)k1["start"] == "EMPE_AGE" && (string)k1["col"] == "EMPE_AGE" &&
+              (long)k1["min"] == 30 && k1["max"] == null,
+              "SL-22 the item's settings: no V6Slider = no slider; the reader sends only col/min/max/below as plain values (the columns come from the item): " + k1.ToString(Formatting.None));
+        return fails == 0 ? 0 : 1;
+    }
+
     static int OwnChecks()
     {
         const string Lev = "SV_LEV_EMPE_ETLMT_DETL_DESC", Mob = "SV_CLM_TRNS_MOBILE_DETL";
@@ -399,6 +557,7 @@ class Program
         if (mode == "wait") return WaitChecks();
         if (mode == "balance") return BalanceChecks();
         if (mode == "own") return OwnChecks();
+        if (mode == "slider") { int rc = SliderChecks(); Console.WriteLine(passes + " passed, " + fails + " failed"); return rc; }
         if (mode == "nolist") return NoListChecks(args.Length > 1 ? int.Parse(args[1]) : 150);
         // the Form Builder's View list (10 Dec): written to a file (names only) for the browser test, and checked
         if (mode == "listviews")

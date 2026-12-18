@@ -6945,6 +6945,9 @@ class epfDashboardField extends FieldComponent {
             dashboard: null,
             designedOn: "",
             useProgramPicks: true,
+            slider: false,
+            sliderColumns: [],
+            sliderStartsOn: "",
             visible: true,
             visibleFormula: "",
             clickToFilter: true,
@@ -7107,6 +7110,57 @@ class epfDashboardField extends FieldComponent {
                                 customConditional: "show = data.viewFrom !== 'query';",
                                 data: trueFalse
                             },
+                            {
+                                // the slider (17-Dec-2026, the approved prototype 12Pko7237YhNqh1fVbDZpZ): a range slider over the whole
+                                // dashboard for the people using the form; off unless set (forms saved before have none)
+                                input: true,
+                                tableView: true,
+                                type: "select",
+                                key: "slider",
+                                label: "Slider",
+                                tooltip: "True: the people using the form get a slider above the charts to narrow the whole dashboard by a date or a number. False: no slider.",
+                                labelPosition: "left-right",
+                                widget: "html5",
+                                data: trueFalse
+                            },
+                            {
+                                input: true,
+                                tableView: false,
+                                type: "epfDashSliderCols",
+                                key: "sliderColumns",
+                                label: "SliderColumns",
+                                tooltip: "The columns the people using the form can switch the slider to: dates and numbers of the view. Empty: the program picks.",
+                                labelPosition: "left-right",
+                                clearOnHide: false,
+                                customConditional: "show = data.viewFrom !== 'query' && data.slider === true;"
+                            },
+                            {
+                                input: true,
+                                tableView: false,
+                                type: "epfDashSliderStart",
+                                key: "sliderStartsOn",
+                                label: "SliderStartsOn",
+                                tooltip: "Which of the columns the slider shows when the form opens.",
+                                labelPosition: "left-right",
+                                clearOnHide: false,
+                                customConditional: "show = data.viewFrom !== 'query' && data.slider === true;"
+                            },
+                            {
+                                type: "htmlelement",
+                                key: "sliderQueryNote",
+                                tag: "p",
+                                input: false,
+                                content: "The program picks the slider's columns for each query: dates and numbers that most records have.",
+                                customConditional: "show = data.viewFrom === 'query' && data.slider === true;"
+                            },
+                            {
+                                type: "htmlelement",
+                                key: "sliderOffNote",
+                                tag: "p",
+                                input: false,
+                                content: "No slider: the dashboard shows as it does today.",
+                                customConditional: "show = data.slider !== true;"
+                            },
                             { type: "hidden", key: "dashboard", input: true },
                             { type: "hidden", key: "designedOn", input: true }
                         ]
@@ -7205,7 +7259,7 @@ class epfDashboardField extends FieldComponent {
                                 type: "textfield",
                                 key: "onFilterChanged",
                                 label: "OnFilterChanged",
-                                tooltip: "Runs when someone clicks a bar to filter the dashboard, or clears a filter.",
+                                tooltip: "Runs when someone clicks a bar to filter the dashboard, clears a filter, or moves the slider.",
                                 labelPosition: "left-right"
                             }
                         ]
@@ -7476,10 +7530,10 @@ function epfLoadViewDashboard() {
     if (_epfDashLoading) return _epfDashLoading;
     _epfDashLoading = new Promise(function (resolve, reject) {
         var css = document.createElement("link");
-        css.rel = "stylesheet"; css.href = "lib/viewdashboard/viewdashboard.css?v=20261210c";
+        css.rel = "stylesheet"; css.href = "lib/viewdashboard/viewdashboard.css?v=20261217a";
         document.head.appendChild(css);
         var js = document.createElement("script");
-        js.src = "lib/viewdashboard/viewdashboard.js?v=20261210c";
+        js.src = "lib/viewdashboard/viewdashboard.js?v=20261217a";
         js.onload = function () { resolve(); };
         js.onerror = function () { _epfDashLoading = null; reject(new Error("lib/viewdashboard/viewdashboard.js could not be loaded")); };
         document.head.appendChild(js);
@@ -7584,6 +7638,208 @@ class epfDashViewPick extends Formio.Components.components.textfield {
     }
 }
 Formio.use({ components: { epfDashViewPick: epfDashViewPick } });
+
+// ---------- the slider's settings (17-Dec-2026, the approved prototype 12Pko7237YhNqh1fVbDZpZ) ----------
+// The view's date and number columns for "Pick columns", asked once per view (and design) from the server: Agent/Dashboard
+// { view, dashboard, sliderList:true } -> { rows, offered:[{ col, caption, kind, has, zeros, pick }], notOffered:[{ col, caption, why }],
+// picks:[the program's picks] }, or { error } and asked again the next time.
+var _epfSliderLists = {};
+function epfDashSliderKey(data) {
+    var view = String((data && data.view) || "").trim().toUpperCase();
+    var card = data && data.useProgramPicks === false && data.dashboard && String(data.dashboard.view || "").toUpperCase() === view ? data.dashboard : null;
+    return { view: view, card: card, key: view + "|" + (card ? JSON.stringify(card) : "") };
+}
+function epfDashSliderList(data) {
+    var k = epfDashSliderKey(data);
+    if (!k.view) return Promise.resolve({ error: "Pick the view first." });
+    if (!_epfSliderLists[k.key]) {
+        _epfSliderLists[k.key] = epfDashboardFetch({ view: k.view, dashboard: k.card, sliderList: true }).then(function (r) {
+            if (!r || !r.ok || !r.slider) throw new Error((r && r.error) || "No answer from the server.");
+            return r.slider;
+        }).catch(function (e) {
+            delete _epfSliderLists[k.key];
+            return { error: "The view's columns could not be read: " + ((e && e.message) || e) };
+        });
+    }
+    return _epfSliderLists[k.key];
+}
+// a column's name as people see it (the View Builder list's caption; the same caption twice: with the column's name)
+function epfDashSliderName(list, col) {
+    var u = String(col || "").toUpperCase();
+    var c = ((list && list.offered) || []).concat((list && list.notOffered) || []).filter(function (x) { return String(x.col).toUpperCase() === u; })[0];
+    if (!c) return String(col || "");
+    var same = (list.offered || []).filter(function (x) { return x.caption === c.caption; }).length > 1;
+    return (c.caption || c.col) + (same ? " (" + c.col + ")" : "");
+}
+function epfDashNum(n) { return Number(n || 0).toLocaleString("en-SG"); }
+
+// SliderColumns: the picked columns as chips (x removes one) and "Pick columns", a list of the view's date and number columns with how
+// many records have a value; none picked = the program picks. The value is a list of column names (at most 8).
+class epfDashSliderCols extends FieldComponent {
+    static schema(...extend) {
+        return FieldComponent.schema({ type: "epfDashSliderCols", key: "sliderColumns", label: "SliderColumns", input: true }, ...extend);
+    }
+    get defaultSchema() { return epfDashSliderCols.schema(); }
+    get emptyValue() { return []; }
+
+    render() {
+        return super.render('<div class="epf-scols" ref="scols"><div class="chipsel" data-sc="chips"></div><div class="clist" data-sc="list" hidden></div></div>');
+    }
+
+    attach(element) {
+        this.loadRefs(element, { scols: "single" });
+        var r = super.attach(element), self = this, box = this.refs.scols;
+        if (box) {
+            this.addEventListener(box, "click", function (e) {
+                var rm = e.target.closest("[data-rm]");
+                if (rm) { self.setCols(self.cols().filter(function (c) { return c !== rm.dataset.rm; })); return; }
+                if (e.target.closest('[data-sc="tg"]')) {
+                    self._open = !self._open; self.paint();
+                    var f = self._open && box.querySelector('[data-sc="find"]'); if (f) f.focus();
+                }
+            });
+            this.addEventListener(box, "change", function (e) {
+                if (e.target.type !== "checkbox") return;
+                var c = e.target.value, now = self.cols().filter(function (x) { return x !== c; });
+                self.setCols(e.target.checked ? now.concat([c]) : now);
+            });
+            this.addEventListener(box, "input", function (e) { if (e.target.dataset.sc === "find") { self._find = e.target.value; self.filterList(); } });
+        }
+        this.load();
+        return r;
+    }
+
+    getValue() { return this.dataValue; }
+    setValue(value, flags) { var changed = super.setValue(value, flags); this.paint(); return changed; }
+    cols() { return Array.isArray(this.dataValue) ? this.dataValue.slice() : []; }
+    // another view (or design): its columns
+    checkData(data, flags, row) {
+        if (this.root && epfDashSliderKey(this.root.data).key !== this._key) this.load();
+        return super.checkData(data, flags, row);
+    }
+
+    load() {
+        var self = this, data = this.root ? this.root.data : this.data;
+        this._key = epfDashSliderKey(data).key; this._list = null;
+        var my = this._seq = (this._seq || 0) + 1;
+        this.paint();
+        epfDashSliderList(data).then(function (list) { if (my === self._seq) { self._list = list; self.paint(); } });
+    }
+
+    setCols(cols) {
+        this.updateValue(cols, { modified: true });
+        this.paint();
+        var start = this.root && this.root.getComponent("sliderStartsOn");
+        if (start && start.draw) start.draw();
+    }
+
+    paint() {
+        var box = this.refs && this.refs.scols;
+        if (!box) return;
+        var list = this._list, ok = list && !list.error, picked = this.cols(), open = !!this._open;
+        var name = function (c) { return ok ? epfDashSliderName(list, c) : c; };
+        var offered = ok ? (list.offered || []).map(function (c) { return c.col.toUpperCase(); }) : [];
+        box.querySelector('[data-sc="chips"]').innerHTML = (picked.length
+            ? picked.map(function (c) {
+                var gone = ok && offered.indexOf(c.toUpperCase()) < 0;
+                return '<span class="c' + (gone ? " gone" : "") + '"' + (gone ? ' title="Not a date or number column people can use in this view: the slider leaves it out"' : "") + '>' +
+                    epfDashEsc(name(c)) + '<button type="button" data-rm="' + epfDashEsc(c) + '" aria-label="Remove ' + epfDashEsc(name(c)) + '">&times;</button></span>';
+            }).join("")
+            : '<span class="ph">Empty: the program picks</span>') +
+            '<button class="tg" type="button" data-sc="tg" aria-expanded="' + open + '">' + (open ? "Close &#9652;" : "Pick columns &#9662;") + '</button>';
+        var lst = box.querySelector('[data-sc="list"]');
+        lst.hidden = !open;
+        if (!open) return;
+        if (!list) { lst.innerHTML = '<p class="note">Reading the view\'s columns...</p>'; return; }
+        if (list.error) { lst.innerHTML = '<p class="note err">' + epfDashEsc(list.error) + '</p>'; return; }
+        var n = list.rows || 0, full = picked.length >= 8, find = lst.querySelector('[data-sc="find"]');
+        var opts = (list.offered || []).map(function (c) {
+            var on = picked.some(function (p) { return p.toUpperCase() === c.col.toUpperCase(); }), low = c.has - (c.zeros || 0) < n * 0.3;
+            return '<label data-find="' + epfDashEsc(((c.caption || "") + " " + c.col).toLowerCase()) + '"><input type="checkbox" value="' + epfDashEsc(c.col) + '"' +
+                (on ? " checked" : "") + (full && !on ? " disabled" : "") + '><span>' + epfDashEsc(c.caption || c.col) + '<code>' + epfDashEsc(c.col) + '</code></span>' +
+                '<i class="' + (low ? "low" : "") + '">' + (c.kind === "date" ? "date" : "number") + " &middot; " + epfDashNum(c.has) + " of " + epfDashNum(n) + " have one" +
+                (c.zeros ? " (" + epfDashNum(c.zeros) + " are 0)" : "") + '</i></label>';
+        }).join("");
+        // the columns not offered, with why: "Birth Date and Expected Salary (sensitive); Marriage Date (personal)"
+        var why = {}, order = [];
+        (list.notOffered || []).forEach(function (c) { if (!why[c.why]) { why[c.why] = []; order.push(c.why); } why[c.why].push(c.caption || c.col); });
+        var not = order.map(function (w) { var a = why[w]; return (a.length > 1 ? a.slice(0, -1).join(", ") + " and " + a[a.length - 1] : a[0]) + " (" + w + ")"; }).join("; ");
+        if (!find) {
+            lst.innerHTML = '<input type="search" data-sc="find" placeholder="Find a column..." aria-label="Find a column">' +
+                '<div class="copts" data-sc="opts" role="group" aria-label="Date and number columns of the view"></div><p class="note" data-sc="most" hidden>8 columns is the most.</p>' +
+                '<p class="notoff" data-sc="not"></p>';
+            find = lst.querySelector('[data-sc="find"]');
+            find.value = this._find || "";
+        }
+        lst.querySelector('[data-sc="opts"]').innerHTML = opts || '<p class="note">The view has no date or number column people can use.</p>';
+        lst.querySelector('[data-sc="most"]').hidden = !full;
+        var no = lst.querySelector('[data-sc="not"]');
+        no.textContent = not ? "Not offered: " + not + "." : ""; no.hidden = !not;
+        this.filterList();
+    }
+
+    filterList() {
+        var box = this.refs && this.refs.scols, q = String(this._find || "").trim().toLowerCase();
+        if (!box) return;
+        box.querySelectorAll('[data-sc="opts"] label').forEach(function (l) { l.hidden = !!q && l.dataset.find.indexOf(q) < 0; });
+    }
+}
+Formio.use({ components: { epfDashSliderCols: epfDashSliderCols } });
+
+// SliderStartsOn: which of the picked columns the slider shows when the form opens (none picked: the program's picks, the first one),
+// with a line saying what the people using the form get.
+class epfDashSliderStart extends FieldComponent {
+    static schema(...extend) {
+        return FieldComponent.schema({ type: "epfDashSliderStart", key: "sliderStartsOn", label: "SliderStartsOn", input: true }, ...extend);
+    }
+    get defaultSchema() { return epfDashSliderStart.schema(); }
+    get emptyValue() { return ""; }
+
+    render() {
+        return super.render('<div class="epf-sstart"><select class="form-control" ref="sstart" aria-label="SliderStartsOn"></select><p class="epf-swhy" ref="swhy"></p></div>');
+    }
+
+    attach(element) {
+        this.loadRefs(element, { sstart: "single", swhy: "single" });
+        var r = super.attach(element), self = this;
+        if (this.refs.sstart) this.addEventListener(this.refs.sstart, "change", function () { self.updateValue(self.refs.sstart.value, { modified: true }); self.draw(); });
+        this.draw();
+        return r;
+    }
+
+    getValue() { return this.dataValue; }
+    setValue(value, flags) { var changed = super.setValue(value, flags); this.draw(); return changed; }
+    keyOf() { var d = this.root ? this.root.data : this.data; return epfDashSliderKey(d).key + "|" + JSON.stringify(d.sliderColumns || []); }
+    checkData(data, flags, row) {
+        if (this.keyOf() !== this._key) this.draw();
+        return super.checkData(data, flags, row);
+    }
+
+    draw() {
+        var self = this, data = this.root ? this.root.data : this.data;
+        if (!this.refs || !this.refs.sstart) return;
+        this._key = this.keyOf();
+        var my = this._seq = (this._seq || 0) + 1;
+        epfDashSliderList(data).then(function (list) {
+            var sel = self.refs && self.refs.sstart, why = self.refs && self.refs.swhy;
+            if (my !== self._seq || !sel) return;
+            var ok = !list.error, cols = Array.isArray(data.sliderColumns) ? data.sliderColumns : [];
+            var picks = cols.length ? cols : ok ? (list.picks || []) : [];
+            var name = function (c) { return ok ? epfDashSliderName(list, c) : c; };
+            var cur = String(self.dataValue || "").toUpperCase(), hit = cols.filter(function (c) { return c.toUpperCase() === cur; })[0];
+            var start = hit || picks[0] || "";
+            sel.innerHTML = picks.length ? picks.map(function (c) { return '<option value="' + epfDashEsc(c) + '">' + epfDashEsc(name(c)) + '</option>'; }).join("") : '<option value=""></option>';
+            sel.value = start;
+            sel.disabled = !cols.length;
+            why.textContent = !ok ? list.error
+                : cols.length > 1 ? "The people using the form can switch the slider between these " + cols.length + " columns. It opens on " + name(start) + ", showing everything."
+                : cols.length === 1 ? "The slider uses " + name(start) + ". It opens showing everything."
+                : picks.length ? "Nothing picked, so the program picks: " + picks.map(name).join(", ") + " (dates and numbers that most records have)."
+                : "Nothing picked, and the view has no date or number column that most records have: the form shows no slider.";
+        });
+    }
+}
+Formio.use({ components: { epfDashSliderStart: epfDashSliderStart } });
 
 class epfWorkflowField extends FieldComponent {
     constructor(component, options, data) {

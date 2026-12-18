@@ -1,0 +1,50 @@
+// Look check of round 2: little bars, live count while dragging, month steps on a "this year" query.
+const { chromium } = require('C:/AI_PAL_V5/ui-tests/node_modules/playwright');
+const http = require('http'), fs = require('fs'), path = require('path');
+const DIR = process.argv[2], OUT = process.argv[3];
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.jpg': 'image/jpeg' };
+const srv = http.createServer((q, s) => {
+  const f = path.join(DIR, decodeURIComponent(q.url.split('?')[0]).replace(/^\/$/, '/index.html'));
+  fs.readFile(f, (e, b) => { if (e) { s.writeHead(404); s.end(); return; } s.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }); s.end(b); });
+}).listen(0, async () => {
+  const port = srv.address().port, errs = [];
+  const br = await chromium.launch({ channel: 'msedge' });
+  const pg = await br.newPage({ viewport: { width: 1500, height: 1000 } });
+  pg.on('pageerror', e => errs.push('pageerror: ' + e.message));
+  pg.on('console', m => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
+  await pg.goto('http://localhost:' + port + '/');
+  await pg.waitForSelector('#dash-form article.cd[data-id=c3]', { timeout: 15000 });
+  const settle = () => pg.waitForTimeout(1500);
+  const tiles = async (h) => (await pg.$$eval(h + ' .tile .tv', e => e.map(x => x.textContent))).join(' | ');
+  const drag = async (P, which, v) => { await pg.$eval('#' + P + '-' + which, (e, v) => { const L = document.getElementById(e.id.slice(0, -2) + 'lo'); e.value = Math.round((v - +L.dataset.lo) / +L.dataset.step) + (e.id.endsWith('-hi') ? 1 : 0); e.dispatchEvent(new Event('input')); }, v); return pg.textContent('#' + P + '-hint'); };
+  const let_go = async (P, which) => { await pg.$eval('#' + P + '-' + which, e => e.dispatchEvent(new Event('change'))); await settle(); };
+  const bars = async (P) => pg.$$eval('#' + P + '-hist i', b => b.length + ' bars, ' + b.filter(x => x.classList.contains('in')).length + ' lit; first: ' + (b[0] && b[0].title) + '; last: ' + (b[b.length - 1] && b[b.length - 1].title));
+  console.log('form bars:', await bars('sf'));
+  console.log('drag lo to 2015 (no let go):', await drag('sf', 'lo', 2015), '| tiles still', await tiles('#dash-form'));
+  console.log('drag hi to 2022:', await drag('sf', 'hi', 2022)); console.log('   ', await bars('sf'));
+  await let_go('sf', 'hi'); console.log('after let go:', await tiles('#dash-form'), '|', await pg.textContent('#sf-hint'));
+  await pg.screenshot({ path: OUT + '_r2_form.png', fullPage: false });
+  await pg.click('#dash-form article.cd[data-id=c1] .hbr[data-k]'); await settle();
+  console.log('after click, bars:', await bars('sf'), '\n    drag lo to 2018:', await drag('sf', 'lo', 2018)); await let_go('sf', 'lo');
+  console.log('    tiles', await tiles('#dash-form'), '|', await pg.textContent('#sf-hint'));
+  await pg.selectOption('#sf-col', 'a'); await settle(); console.log('Age bars:', await bars('sf'));
+  // Ad Hoc: this year's leave applications -> months
+  await pg.click('#v-adhoc'); await settle();
+  console.log('query buttons shown:', await pg.$$eval('[data-q]', b => b.filter(x => !x.hidden).map(x => x.textContent).join(' / ')));
+  console.log('medical bars:', await bars('sa'));
+  await pg.click('[data-q=apps]'); await pg.waitForSelector('#dash-adhoc article.cd[data-id=a3]'); await settle();
+  console.log('apps title:', await pg.textContent('#qtitle'), '| slider label:', await pg.textContent('#dash-adhoc .vs-l'), await pg.textContent('#sa-one'), '| ends', await pg.textContent('#sa-e0'), '-', await pg.textContent('#sa-e1'));
+  console.log('   tiles', await tiles('#dash-adhoc'), '| line', await pg.textContent('#dash-adhoc article.cd[data-id=a3] h3'), '|', await bars('sa'));
+  const m = (y, mo) => y * 12 + mo - 1;
+  console.log('drag Feb-Jun:', await drag('sa', 'lo', m(2026, 2)), await drag('sa', 'hi', m(2026, 6))); await let_go('sa', 'hi');
+  console.log('   tiles', await tiles('#dash-adhoc'), '| val', await pg.textContent('#sa-val'), '|', await pg.textContent('#sa-hint'));
+  await pg.screenshot({ path: OUT + '_r2_apps.png', fullPage: true });
+  await drag('sa', 'lo', m(2026, 6)); await let_go('sa', 'lo');
+  console.log('June only:', await tiles('#dash-adhoc'), '| val', await pg.textContent('#sa-val'), '| line', await pg.textContent('#dash-adhoc article.cd[data-id=a3] h3'));
+  await pg.click('[data-q=med]'); await settle(); console.log('back to medical:', await tiles('#dash-adhoc'), '| options', await pg.$$eval('#sa-col option', o => o.map(x => x.textContent).join(' / ')));
+  await pg.setViewportSize({ width: 420, height: 900 }); await pg.click('#v-form'); await settle();
+  console.log('scrollWidth at 420:', await pg.evaluate(() => document.documentElement.scrollWidth));
+  await pg.screenshot({ path: OUT + '_r2_narrow.png', fullPage: false });
+  console.log('errors:', errs.length ? errs.join('\n') : 'none');
+  await br.close(); srv.close();
+});

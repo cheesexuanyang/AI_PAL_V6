@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard slider: test plan</title>
+<meta name="claude:search" content="Test plan for a range slider added to a form dashboard: user acceptance, system and edge-case checks, each with what is expected, where it runs and its result. A ruled table per group with a status column, like a QA sign-off sheet.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#211e1b);--ink:light-dark(#111,#eee9e2);--mute:light-dark(#5b5650,#a9a29a);--rule:light-dark(#cfcac2,#3a3531);--brick:light-dark(#c8371e,#ef6a50);--ok:light-dark(#1d6b3a,#6fcf8f);--todo:light-dark(#7a6f62,#a9a29a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:40px 20px 64px}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 12px;font-weight:700}
+h2{font-size:22px;margin:40px 0 10px}
+p{max-width:70ch;margin:0 0 10px}
+.lead{font-size:17px}
+.where{display:flex;flex-wrap:wrap;gap:8px 20px;margin:18px 0 0;padding:0;list-style:none;font-size:14px;color:var(--mute)}
+.where b{color:var(--ink)}
+.tally{display:flex;flex-wrap:wrap;gap:12px;margin:24px 0 0}
+.tally div{background:var(--panel);padding:12px 18px;border-top:3px solid var(--ink)}
+.tally div.hot{border-top-color:var(--brick)}
+.tally strong{display:block;font-size:30px;line-height:1.1}
+.tally span{font-size:14px;color:var(--mute)}
+table{width:100%;border-collapse:collapse;background:var(--panel)}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--rule)}
+th{font-size:13px;font-weight:600;color:var(--mute);border-bottom:2px solid var(--ink)}
+td:first-child{font-weight:700;white-space:nowrap}
+td.res{white-space:nowrap;font-weight:600}
+td.res.pass{color:var(--ok)}td.res.fail{color:var(--brick)}td.res.todo{color:var(--todo);font-weight:400}
+td small{display:block;color:var(--mute);font-size:13px;margin-top:2px}
+.note{margin-top:28px;font-size:14px;color:var(--mute)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:400;color:var(--mute)}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+<main>
+<h1>Dashboard slider: test plan</h1>
+<p class="lead">User, system and edge-case tests for the range slider on the Form Builder Dashboard item, run with Playwright on the PC test site on 17 Dec 2026. Save is never pressed in any screen and nothing is written to the database.</p>
+<ul class="where">
+<li><b>Site</b>: the real PC site</li>
+<li><b>Site+DH</b>: the real site screen, counts from the dev host (same new code, same database), because no saved form has Slider on yet</li>
+<li><b>DH</b>: the dev host test page</li>
+<li><b>Server</b>: C# checks against the database</li>
+</ul>
+<div class="tally" id="tally"></div>
+<div id="groups"></div>
+<p class="note" id="foot">Results are filled in after the run.</p>
+</main>
+<script>
+{
+const G=[
+ {t:'User acceptance (as a form designer or an HR user)',rows:[
+  ['U-1','Open a Dashboard item’s settings','Slider = False, with the note “No slider: the dashboard shows as it does today.”','Site'],
+  ['U-2','Set Slider = True and open “Pick columns”','Dates and numbers with “571 of 959 have one”; personal ones under “Not offered”','Site'],
+  ['U-3','Use the find box, tick columns, × to remove','At most 8; “Starts on” follows the picks; none picked means the program picks','Site'],
+  ['U-4','Set ViewFrom to the query on the screen','The column rows hide; the note says the program picks','Site'],
+  ['U-5','Open the staff screen','Slider between “Showing” and the summaries, full range, grey “All”','Site+DH'],
+  ['U-6','Drag a handle','Live count while dragging; charts update once on let go; boxes say “out of 959”','Site+DH'],
+  ['U-7','Click the range and type exact dates','The charts match the dates','Site+DH'],
+  ['U-8','Click a bar while narrowed, then “Clear all”','Both filters apply, then both reset','Site+DH'],
+  ['U-9','Leave the screen and come back','Full range again (nothing saved per person)','Site+DH'],
+  ['U-10','Ad Hoc tab, medical query','Program-picked columns in words (“Start Date”)','Site+DH'],
+  ['U-11','Open screens without the slider','They look and count exactly as before','Site']]},
+ {t:'System',rows:[
+  ['S-1','The site serves the new files; the DLLs on disk are this build','Same fingerprints','Site'],
+  ['S-2','DLL fit check against the site’s other DLLs','No new broken links; only slider code added','Server'],
+  ['S-3','Slider numbers against SQL counts','23 checks pass','Server'],
+  ['S-4','Older dashboard checks','20 + 16 checks pass','Server'],
+  ['S-5','The 4 saved dashboards before and after the copy','Same numbers','Site'],
+  ['S-6','A faked slider ask for an item with Slider off','Ignored: same numbers, no slider','Site'],
+  ['S-7','Each count carries the slider; OnFilterChanged gets it','One ask per let go; the event has the column and range','Site+DH'],
+  ['S-8','“Pick columns” list','Comes from the site’s own server','Site'],
+  ['S-9','Errors','No script or server errors','All']]},
+ {t:'Edge cases',rows:[
+  ['E-1','“From” after “To”, an empty box, year 1800, letters in a number box','A message; nothing sent','DH'],
+  ['E-2','Faked bad ranges: both max and below, start after end, not a number','Refused by the server','Server'],
+  ['E-3','A column not on the list, or a personal column','Ignored','Server'],
+  ['E-4','Fast drags, three key presses','One count','DH'],
+  ['E-5','Moving again while a count runs','Asks once more; never shows old numbers','DH'],
+  ['E-6','A range with no rows','Empty charts, no crash','Site+DH'],
+  ['E-7','The small 300 px-high dashboard box with the slider on top','Still usable','Site+DH'],
+  ['E-8','Widths 1920, 1366, 768, 420','Fits, nothing cut off','DH + Site+DH'],
+  ['E-9','One column only','No column switch','DH']]}
+];
+// results: id -> [status, note]; status pass | fail | todo
+const R={'S-2':['pass','0 new broken links; Engine: 3 settings; Services: slider code only']};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const all=G.flatMap(g=>g.rows),st=id=>(R[id]||['todo'])[0];
+const n=k=>all.filter(r=>st(r[0])===k).length;
+document.getElementById('tally').innerHTML=[['pass','Passed'],['fail','Failed'],['todo','To run']].map(([k,l])=>`<div class="${k==='fail'&&n(k)?'hot':''}"><strong>${n(k)}</strong><span>${l}</span></div>`).join('');
+document.getElementById('groups').innerHTML=G.map(g=>`<h2>${esc(g.t)}</h2><table class="stack"><thead><tr><th>#</th><th>Test</th><th>Expect</th><th>Where</th><th>Result</th></tr></thead><tbody>${g.rows.map(r=>{const x=R[r[0]]||['todo',''];return `<tr><td>${r[0]}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td>${esc(r[3])}</td><td class="res ${x[0]}">${x[0]==='pass'?'Pass':x[0]==='fail'?'Fail':'To run'}${x[1]?`<small>${esc(x[1])}</small>`:''}</td></tr>`}).join('')}</tbody></table>`).join('');
+}
+</script>
+</body>
+</html>

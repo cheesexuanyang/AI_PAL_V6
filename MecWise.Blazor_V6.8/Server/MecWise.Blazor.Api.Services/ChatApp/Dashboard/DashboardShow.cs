@@ -25,12 +25,14 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
         /// and { params: { PARAM_ID: value } } (the filter boxes as the screen holds them).</param>
         /// <param name="mayUse">Whether the reader may run a query of this module (its access rights), for the Ad Hoc dashboard.</param>
         /// <param name="wait">The reader pressed "Keep waiting": the count may take DashboardCounter.WaitSeconds.</param>
-        public static JObject Run(string connectionString, string compCode, string screen, string field, JToken filters, JObject open = null, Func<string, bool> mayUse = null, bool wait = false)
+        /// <param name="slider">The slider (17-Dec-2026): the reader's { col, min, max, below }, used only when the form's item has the
+        /// slider switched on (V6Slider Y); its columns and starting column come from the item (V6SliderColumns, V6SliderStartsOn).</param>
+        public static JObject Run(string connectionString, string compCode, string screen, string field, JToken filters, JObject open = null, Func<string, bool> mayUse = null, bool wait = false, JToken slider = null)
         {
             if (string.IsNullOrWhiteSpace(compCode)) return Fail("No company: sign in again.");
             if (screen == null || field == null || !Id.IsMatch(screen) || !Id.IsMatch(field)) return Fail("The screen or the dashboard's name is not valid.");
             string view, picks, from;
-            JObject design = null;
+            JObject design = null, sl = null;
             try
             {
                 using (var db = new DashDb(connectionString) { Timeout = 10 })
@@ -42,7 +44,8 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
                     view = ((string)x.Element("V6View") ?? "").Trim();
                     picks = ((string)x.Element("V6UseProgramPicks") ?? "Y").Trim();
                     from = ((string)x.Element("V6ViewFrom") ?? "").Trim();
-                    if (from == "query") return Query(db, connectionString, compCode, filters, open, mayUse, wait);
+                    sl = SliderAsk(x, slider);
+                    if (from == "query") return Query(db, connectionString, compCode, filters, open, mayUse, wait, sl);
                     if (view.Length == 0) return Fail("The dashboard has no view yet: pick one in its settings in the Form Builder.");
                     if (picks == "N") design = SavedDesign(db, screen, field, view);
                 }
@@ -52,19 +55,32 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
                 return Fail("The dashboard's settings could not be read: " + e.Message);
             }
 
-            return Count(connectionString, compCode, view, design, Clicks(filters), null, null, wait);
+            return Count(connectionString, compCode, view, design, Clicks(filters), null, null, wait, sl);
+        }
+
+        /// <summary>The slider's request for the counter (17-Dec-2026): the item's columns and starting column with the reader's column
+        /// and range; null when the item has no slider (V6Slider is not Y - forms saved before the slider have none).</summary>
+        static JObject SliderAsk(XElement x, JToken reader)
+        {
+            if (!string.Equals(((string)x.Element("V6Slider") ?? "").Trim(), "Y", StringComparison.OrdinalIgnoreCase)) return null;
+            var cols = ((string)x.Element("V6SliderColumns") ?? "").Split(',').Select(c => c.Trim()).Where(c => c.Length > 0).ToList();
+            var ask = new JObject { ["cols"] = new JArray(cols.Cast<object>().ToArray()), ["start"] = ((string)x.Element("V6SliderStartsOn") ?? "").Trim() };
+            if (reader is JObject r)
+                foreach (var k in new[] { "col", "min", "max", "below" })
+                    if (r[k] != null && r[k].Type != JTokenType.Null && r[k].Type != JTokenType.Object && r[k].Type != JTokenType.Array) ask[k] = r[k];
+            return ask;
         }
 
         // ---------- Ad Hoc: the query open on the screen ----------
         /// <summary>The dashboard of an Ad Hoc query by itself ({ type, id, params }), as a screen set to follow the query gets it (tests).</summary>
-        public static JObject ForQuery(string connectionString, string compCode, JObject open, JToken filters, Func<string, bool> mayUse, bool wait = false)
+        public static JObject ForQuery(string connectionString, string compCode, JObject open, JToken filters, Func<string, bool> mayUse, bool wait = false, JObject slider = null)
         {
             if (string.IsNullOrWhiteSpace(compCode)) return Fail("No company: sign in again.");
-            try { using (var db = new DashDb(connectionString) { Timeout = 10 }) return Query(db, connectionString, compCode, filters, open, mayUse, wait); }
+            try { using (var db = new DashDb(connectionString) { Timeout = 10 }) return Query(db, connectionString, compCode, filters, open, mayUse, wait, slider); }
             catch (Exception e) { return Fail("The query could not be read: " + e.Message); }
         }
 
-        static JObject Query(DashDb db, string cn, string comp, JToken filters, JObject open, Func<string, bool> mayUse, bool wait)
+        static JObject Query(DashDb db, string cn, string comp, JToken filters, JObject open, Func<string, bool> mayUse, bool wait, JObject slider)
         {
             string type = DashCond.Str(open == null ? null : open["type"]), id = DashCond.Str(open == null ? null : open["id"]);
             if (id.Length == 0) return NoDash("Open a query first: this dashboard shows the query open on the screen.");
@@ -92,7 +108,9 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
             var all = Clicks(filters);
             for (int i = 0; i < conds.Count; i += 6)
                 all.Add(new JObject { ["chart"] = DashboardCounter.EveryChart, ["where"] = new JArray(conds.Skip(i).Take(6).Cast<object>().ToArray()) });
-            var res = Count(cn, comp, shape.View, null, all, shape.Columns == null ? null : new JArray(shape.Columns.Cast<object>().ToArray()), "q:" + id, wait);
+            // the slider of an Ad Hoc dashboard: the program picks its columns from the query's (the item's columns name no view)
+            if (slider != null) { slider["cols"] = new JArray(); slider["start"] = ""; }
+            var res = Count(cn, comp, shape.View, null, all, shape.Columns == null ? null : new JArray(shape.Columns.Cast<object>().ToArray()), "q:" + id, wait, slider);
             if ((bool?)res["ok"] != true) return res;
             res["query"] = title;
             if (conds.Count > 0 && res["rows"] != null && (long)res["rows"] < 2 && res["empty"] == null && res["one"] == null)
@@ -118,7 +136,7 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
 
         /// <summary>The counts for a screen's view: the saved design, or the program's picks (kept 10 minutes per company and view, and
         /// per Ad Hoc query when it shows only some of the view's columns).</summary>
-        public static JObject Count(string connectionString, string compCode, string view, JObject design, JToken filters, JArray columns = null, string tag = null, bool wait = false)
+        public static JObject Count(string connectionString, string compCode, string view, JObject design, JToken filters, JArray columns = null, string tag = null, bool wait = false, JObject slider = null)
         {
             string key = compCode.ToUpperInvariant() + "|" + view.ToUpperInvariant() + (tag == null ? "" : "|" + tag);
             bool fromPicks = false;
@@ -131,6 +149,7 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
             if (design != null) req["dashboard"] = design;
             if (columns != null) req["columns"] = columns;
             if (wait) req["wait"] = true;
+            if (slider != null) req["slider"] = slider;
             var res = DashboardCounter.Run(connectionString, compCode, req, null);
             if (fromPicks) res["by"] = "program";
             if (design == null && (bool?)res["ok"] == true && res["dashboard"] is JObject card)

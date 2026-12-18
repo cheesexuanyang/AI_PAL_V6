@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dashboard slider - test page (17 Dec)</title>
+<style>
+  body { font: 13px Roboto, "Segoe UI", sans-serif; margin: 0; background: #fff; color: #212529; }
+  .tbar { display: flex; align-items: center; justify-content: space-between; padding: 12px 15px 9px; border-bottom: 2px solid #7b2f8f; margin: 0 12px 10px; }
+  .tbar h1 { margin: 0; font-size: 14.5px; font-weight: 400; }
+  .page { padding: 0 12px 24px; }
+  #calls { font: 12px monospace; white-space: pre-wrap; background: #fafafa; border: 1px solid #ddd; padding: 6px; max-height: 120px; overflow: auto; margin: 12px; }
+</style>
+</head>
+<body>
+<!-- Stand-in for a MecWise screen made from a form with a Dashboard item whose Slider is True (17 Dec): the item is the screen's
+     Literal (id "<instance>__<item>") holding the box the Form Builder writes; ?f= picks the test item (slider = the designer's three
+     columns, sliderpicks = the program's picks, sliderone = one column, adhoc = the Ad Hoc tab with ?QueryType=BRWS&QueryID=...). -->
+<div class="tbar"><h1 id="ttl">Staff dashboard</h1></div>
+<div class="page" id="screen"></div>
+<div id="calls"></div>
+<script>
+  window.vdCalls = []; window.vdPosts = []; window.vdEvents = [];
+  function note(s) { document.getElementById('calls').textContent += s + '\n'; }
+  window._sessionInstance = {
+    invokeMethodAsync: function (method, url, body) {
+      window.vdPosts.push({ method: method, url: url, body: JSON.parse(body) });
+      return fetch('/api/show', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body }).then(function (r) { return r.text(); });
+    }
+  };
+  window._formFields = { INST1: { instance: { invokeMethodAsync: function (name, json) {
+    window.vdCalls.push({ name: name, payload: JSON.parse(json) }); note(name + ' ' + json);
+    if (name === 'ScreenJSCallBack') return Promise.resolve('{}');
+    return Promise.resolve(null);
+  } } } };
+  document.addEventListener('vdash:filterchanged', function (e) { window.vdEvents.push(e.detail); });
+  var p = new URLSearchParams(location.search), f = p.get('f') || 'slider', h = p.get('h') || '1150';
+  var adhoc = f === 'adhoc' || f === 'noslider';
+  document.getElementById('ttl').textContent = adhoc ? 'Ad Hoc Query - ' + (p.get('QueryID') || '') : 'Staff dashboard';
+  document.getElementById('screen').innerHTML = '<div id="INST1__' + f + '" class="field-literal-no-label-margin"><div class="vdash-screen" data-vdash-scrn="TEST_SLIDER" data-vdash-field="' + f + '"' +
+    (adhoc ? ' data-vdash-from="query"' : '') + ' data-vdash-click="Y" data-vdash-onfilter="Dash_OnFilter" style="height:' + h + 'px">Dashboard</div></div>';
+  var s = document.createElement('script'); s.src = 'js/user-include/viewdashboard-screen.js'; document.getElementById('screen').appendChild(s);
+</script>
+</body>
+</html>

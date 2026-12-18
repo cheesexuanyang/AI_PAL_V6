@@ -111,6 +111,37 @@ fieldset legend {
 .epf-pl-backdrop { z-index: 100040; }
 .epf-pl-msg { margin: 8px 2px 0; }
 .epf-pl-modal .dx-datagrid-rowsview .dx-row.epf-pl-current > td { background-color: #e8f0fe; }
+/* the Dashboard's slider settings (17-Dec-2026): SliderColumns as chips like the EnableModes box, "Pick columns" opens the list of the
+   view's date and number columns; SliderStartsOn with a line saying what the people using the form get */
+.epf-scols .chipsel { border: 1px solid #ced4da; border-radius: 3px; padding: 5px 6px; display: flex; gap: 6px; flex-wrap: wrap; background: #fff; min-height: 34px; align-items: center; }
+.epf-scols .chipsel > span.c { background: #17a2b8; color: #fff; padding: 3px 4px 3px 8px; font-size: 12px; border-radius: 2px; display: inline-flex; align-items: center; gap: 2px; }
+.epf-scols .chipsel > span.c.gone { background: #adb5bd; }
+.epf-scols .chipsel > span.c button { border: 0; background: none; color: #fff; font-size: 14px; width: 24px; height: 22px; border-radius: 2px; padding: 0; line-height: 1; cursor: pointer; }
+.epf-scols .chipsel > span.c button:hover { background: rgba(0,0,0,.15); }
+.epf-scols .chipsel .ph { color: #8a8f96; font-size: 12.5px; }
+.epf-scols .chipsel .tg { margin-left: auto; border: 0; background: none; color: #555; font-size: 12px; min-height: 26px; padding: 0 6px; cursor: pointer; }
+.epf-scols .chipsel button:focus-visible { outline: 2px solid #815496; }
+.epf-scols .clist { border: 1px solid #ced4da; border-top: 0; border-radius: 0 0 3px 3px; background: #fff; padding: 8px; }
+.epf-scols .clist[hidden] { display: none; }
+.epf-scols .clist input[type=search] { font-size: 13px; padding: 5px 8px; border: 1px solid #ced4da; border-radius: 3px; width: 100%; margin-bottom: 6px; }
+.epf-scols .copts { max-height: 250px; overflow: auto; }
+.epf-scols .copts label { display: grid; grid-template-columns: 18px minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 4px; min-height: 30px; cursor: pointer; font-size: 12.5px; border-radius: 3px; margin: 0; }
+.epf-scols .copts label[hidden] { display: none; }
+.epf-scols .copts label:hover { background: #f5ecf8; }
+.epf-scols .copts label input { accent-color: #7b2f8f; width: 16px; height: 16px; margin: 0; }
+.epf-scols .copts code { font: 11px Consolas, monospace; color: #6c757d; margin-left: 6px; }
+.epf-scols .copts i { font-style: normal; font-size: 11.5px; color: #6c757d; white-space: nowrap; }
+.epf-scols .copts i.low { color: #a45a00; }
+.epf-scols .note { font-size: 12px; color: #6c757d; margin: 4px 2px 0; }
+.epf-scols .note.err { color: #b02a37; }
+.epf-scols .notoff { font-size: 11.5px; color: #6c757d; margin: 8px 2px 0; border-top: 1px solid #eee; padding-top: 6px; }
+.epf-sstart .epf-swhy { font-size: 12px; color: #555; margin: 4px 2px 0; }
+.formio-dialog .formio-component-sliderQueryNote,
+.formio-dialog .formio-component-sliderOffNote {
+    padding-left: 33%;
+    margin: 0 0 8px;
+    color: #555;
+}
 
 .formio-component-epfColumnsField {
     margin: 0px 0px 5px 0px;

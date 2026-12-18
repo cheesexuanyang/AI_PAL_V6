@@ -7,14 +7,19 @@
      const d = ViewDashboard.mount(element, { view: 'AV_SV_RPT_DIVERSITY', dashboard: savedCardOrNull,
                                               fetch: request => promise of the counter's answer, clickToFilter: true,
                                               onFilterChanged: filters => {} });
-     d.refresh(); d.clearFilters(); d.card(); d.filters(); d.destroy();
+     d.refresh(); d.clearFilters(); d.card(); d.filters(); d.slider(); d.destroy();
    Design (round 2b, 9-Dec-2026): mode 'design' adds the prototype's tools - hover a chart to change its type or remove it, drag a
    chart by its title, pull the edge between two, "Add a chart" (the counter's list), Undo (Ctrl+Z), Reset (the program's picks).
    Clicks do not filter while designing. The Design window wraps it with Done / Cancel:
      ViewDashboard.design({ view, dashboard, fetch, label }).then(card => card ? save it with the form : nothing changed);
    "Make my own chart" (14-Dec-2026, mock-up v5): a button at the top of "Add a chart" opens a window like the Form Builder's settings
    window - What to show, Group by, Split by, Year, Only where, Value (type to narrow each list) - with a Preview counted by the server.
-   The person picks columns; the program picks the chart (DashboardOwn.cs). No AI. */
+   The person picks columns; the program picks the chart (DashboardOwn.cs). No AI.
+   The slider (17-Dec-2026, the approved prototype 12Pko7237YhNqh1fVbDZpZ): when the answer carries "slider" (a form's item with
+   Slider on, DashboardSlider.cs), a range slider over the whole dashboard sits under "Showing": drag either end (the count changes
+   as you drag, from the little bars; the charts count again when you let go), click the range to type exact values, switch the
+   column. The request carries slider: { col, min, max, below }; onFilterChanged gets it as a second argument. Nothing is kept:
+   every visit opens on the full range. */
 (function () {
   'use strict';
   var OTH = '␟all-others', SEP = '␞', BLANK = '(Blank)';
@@ -36,6 +41,7 @@
   var IPLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>';
   var IUNDO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
   var MARKS = [3, 4, 6, 8, 9];
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], VSN = 0;
   // a row's widths add up to 12 (the last row may stop short: its gap is for "Add a chart"); each chart at least a quarter
   function fitSpans(items, last) {
     var s = sum(items.map(function (it) { return it.span; }));
@@ -76,7 +82,7 @@
     var design = st.opts.mode === 'design';
     el.classList.add('vdash');
     el.classList.toggle('vd-design', design);
-    el.innerHTML = '<div class="vd-main"><div class="vd-tools"></div><div class="vd-chips"></div><div class="vd-note"></div><div class="vd-body"></div><div class="vd-foot"></div></div><div class="vd-tip" hidden></div><div class="vd-toast" role="status" hidden></div>';
+    el.innerHTML = '<div class="vd-main"><div class="vd-tools"></div><div class="vd-chips"></div><div class="vd-note"></div><div class="vd-slider" hidden></div><div class="vd-body"></div><div class="vd-foot"></div></div><div class="vd-tip" hidden></div><div class="vd-toast" role="status" hidden></div>';
     var $ = function (s) { return el.querySelector(s); }, tip = $('.vd-tip');
     var canClick = !design && st.opts.clickToFilter !== false;      // designing: clicks do not filter
     var undoStack = [], drag = null, noClick = false, toastT = null;
@@ -87,15 +93,19 @@
       el.classList.add('vd-busy');
       var req = { view: st.opts.view, dashboard: st.card, filters: st.filters.map(function (f) { return { chart: f.ch, where: f.where }; }) };
       if (st.wait) req.wait = true;          // "Keep waiting" was pressed: this and every later count may take the longer time
+      var slSent = slReq();
+      if (slSent) req.slider = slSent;       // the slider's column and range (the first count: none, the server starts it)
       st.loading = Promise.resolve().then(function () { return st.opts.fetch(req); }).then(function (res) {
         if (my !== st.seq) return;
         st.res = res || { ok: false, error: 'No answer from the server.' };
         if (st.res.ok && st.res.dashboard) st.card = st.res.dashboard;      // later counts reuse the picks (no picking again)
+        slAnswer(st.res, slSent);
         render();
         if (st.opts.onAnswer) st.opts.onAnswer(st.res);
       }, function (e) {
         if (my !== st.seq) return;
         st.res = { ok: false, error: 'The server could not be reached (' + (e && e.message || e) + ').' };
+        slAnswer(st.res, slSent);
         render();
       }).then(function () { if (my === st.seq) { el.classList.remove('vd-busy'); st.loading = null; } });
       return st.loading;
@@ -113,10 +123,17 @@
       // r.title: "This query has no dashboard" (Ad Hoc), "This dashboard is taking a while" (r.slow: the first try stopped - offer to wait)
       if (!r.ok) { body.innerHTML = box(r.title || 'The dashboard cannot be shown', r.error, r.slow && !r.waited ? '<button class="ob vd-wait" type="button" data-act="wait">Keep waiting</button>' : ''); return; }
       if (r.empty || r.one) { body.innerHTML = box(r.empty ? 'No records' : 'One record', r.message); return; }
-      $('.vd-note').innerHTML = (r.notes || []).filter(function (n) { return !design || !/is hidden/.test(n); }).map(function (n) { return '<p>' + esc(n) + '</p>'; }).join('');
+      // the slider narrowed to nobody (18-Dec-2026): one line instead of a "… is hidden" line per chart
+      var slEmpty = slNarrow() && r.rows === 0;
+      var noteHtml = (r.notes || []).filter(function (n) { return !(design || slEmpty) || !/is hidden/.test(n); }).map(function (n) { return '<p>' + esc(n) + '</p>'; });
+      if (slEmpty) noteHtml.unshift('<p>No ' + esc(slNoun(0)) + ' in this range. Widen the slider, or press Clear all.</p>');
+      $('.vd-note').innerHTML = noteHtml.join('');
       st.charts = {};
       (r.charts || []).forEach(function (c) { st.charts[c.id] = c; });
-      var tiles = (r.boxes || []).map(tileHtml).join('');
+      var rowBox = slNarrow() ? (r.boxes || []).map(function (b) { return b.count === 'rows' && !b.where && !b.meter && !b.sub; }).indexOf(true) : -1;
+      var tiles = (r.boxes || []).map(function (b, i) {      // the slider narrows: the row box says out of how many
+        return tileHtml(i === rowBox && sl.a.all != null ? Object.assign({}, b, { sub: 'out of ' + fmt(sl.a.all) }) : b, i);
+      }).join('');
       var rows = layout(r.charts || []), gap = 0;
       var cardsHtml = rows.map(function (row, ri) { return row.map(function (it, j) { return cardHtml(it.c, it.span, ri, j, rows.length, row.length); }).join(''); }).join('');
       var addInner = '<button class="addb" type="button" data-act="add">' + IPLUS + 'Add a chart</button>';
@@ -136,7 +153,7 @@
         var f = body.querySelector('[data-fig="' + c.id + '"]');
         if (f) { f._draw = function () { drawChart(f, c); }; ro.observe(f); }
       });
-      var foot = 'Counted from all ' + fmt(r.rowsAll) + ' rows of the view ' + r.view + ' for your company' + (st.filters.length ? ' (' + fmt(r.rows) + ' after the filters).' : '.');
+      var foot = 'Counted from all ' + fmt(r.rowsAll) + ' rows of the view ' + r.view + ' for your company' + (st.filters.length || slNarrow() ? ' (' + fmt(r.rows) + ' after the filters).' : '.');
       if (canClick) foot += st.filters.length ? ' Click the same bar again, or × on its chip, to clear a filter.' : ' Click a bar, slice, cell or point to filter the whole dashboard.';
       if (design) foot = 'Built from all ' + fmt(r.rowsAll) + ' rows of the view ' + r.view + '. Change it here: hover a chart to change its type or remove it, drag a chart by its title, ' +
                          'pull the edge between two, add a chart, Undo. Clicking a bar does not filter while you design; the people using the form can.';
@@ -152,10 +169,263 @@
     }
 
     function chips() {
-      var r = st.res || {}, out = ['<span class="lbl">Showing</span>', '<span class="chip"><i>View:</i>' + esc(r.view || st.opts.view || '') + '</span>', '<span class="chip">every row your company can see</span>'];
+      var r = st.res || {}, out = ['<span class="lbl">Showing</span>', '<span class="chip"><i>View:</i>' + esc(r.view || st.opts.view || '') + '</span>'];
+      if (!slNarrow()) out.push('<span class="chip">every row your company can see</span>');
       st.filters.forEach(function (f) { out.push('<span class="chip f">' + esc(f.text) + '<button type="button" data-unf="' + esc(f.ch) + '" aria-label="Remove filter ' + esc(f.text) + '">×</button></span>'); });
       if (st.filters.length > 1) out.push('<button type="button" class="vd-clear" data-unf="*">Clear all</button>');
       $('.vd-chips').innerHTML = out.join('');
+    }
+
+    // ---------- the slider (17-Dec-2026) ----------
+    // st.sl = the reader's range: { col, unit, step, lo, hi, ex } - lo / hi the first and last step (a year, year * 12 + month - 1, or a
+    // number; null = from the start / to the end, so a folded end keeps "… or before"), ex the typed exact { from, to } (both kept).
+    // sl = the drawing: a = the last answer's slider (kept when a count fails, so the reader can still widen or clear it).
+    var sl = { a: null, drag: false, counting: false, wait: false, timer: null, again: false };
+    function S(k) { return el.querySelector('.vd-slider [data-s="' + k + '"]'); }
+    function slOn() { return !!(sl.a && !sl.a.none); }
+    function slFull() { var s = st.sl; return !s || (!s.ex && s.lo === null && s.hi === null); }
+    function slNarrow() { return slOn() && !slFull(); }
+    function slIsDate() { return sl.a.kind === 'date'; }
+    function slSteps() { return sl.a.counts.length; }
+    function slF(v) { var a = sl.a; return a.unit === 'month' ? MON[((v % 12) + 12) % 12] + ' ' + Math.floor(v / 12) : a.unit === 'year' ? String(v) : fmt(v); }
+    function slDay(d) { return +d.slice(8, 10) + ' ' + MON[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4); }
+    function slNoun(n) { var w = sl.a.noun || 'records'; return n === 1 ? w.replace(/s$/, '') : w; }
+    function slCaption(col) {
+      var cols = sl.a.cols || [], c = cols.filter(function (k) { return k.col === col; })[0];
+      if (!c) return col;
+      var same = cols.filter(function (k) { return k.caption === c.caption; }).length > 1;   // the same caption twice: add the column's name
+      return (c.caption || c.col) + (same ? ' (' + c.col + ')' : '');
+    }
+    function slEdge(v) { return Math.round((v - sl.a.lo) / sl.a.step); }
+    function slVal(edge) { return +(sl.a.lo + edge * sl.a.step).toFixed(6); }
+    // the step a typed value falls in
+    function slStepOf(v) {
+      var a = sl.a, k;
+      if (a.kind === 'date') { var y = +String(v).slice(0, 4), m = +String(v).slice(5, 7); k = a.unit === 'month' ? y * 12 + m - 1 : y; }
+      else k = a.lo + Math.floor((+v - a.lo) / a.step) * a.step;
+      return Math.max(a.lo, Math.min(a.hi, k));
+    }
+    // the handles: edges x (0 .. steps - 1) and e (x + 1 .. steps) - N steps are N blocks filling the track, a handle sits between two
+    function slRange() {
+      var a = sl.a, s = st.sl, n = slSteps(), x, e;
+      if (s.ex) { x = slEdge(slStepOf(s.ex.from)); e = slEdge(slStepOf(s.ex.to)) + 1; }
+      else { x = s.lo === null ? 0 : slEdge(s.lo); e = s.hi === null ? n : slEdge(s.hi) + 1; }
+      x = Math.max(0, Math.min(x, n - 1)); e = Math.max(x + 1, Math.min(e, n));
+      return { x: x, e: e, oLo: !s.ex && s.lo === null && a.foldLo, oHi: !s.ex && s.hi === null && a.foldHi };
+    }
+    function slText() {
+      var s = st.sl, d = slIsDate();
+      if (slFull()) return 'All';
+      if (s.ex) return d ? slDay(s.ex.from) + ' – ' + slDay(s.ex.to) : fmt(s.ex.from) + ' – ' + fmt(s.ex.to);
+      var r = slRange(), lo = slVal(r.x), hi = slVal(r.e - 1);
+      if (r.oLo) return slF(hi) + (d ? ' or before' : ' or below');
+      if (r.oHi) return slF(lo) + (d ? ' or after' : ' and above');
+      if (lo === hi) return d ? slF(lo) + ' only' : slF(lo);
+      return slF(lo) + ' – ' + slF(hi);
+    }
+    // the first day of a step (a number: the step's value)
+    function slStart(v, unit) {
+      if (unit === 'year') return v + '-01-01';
+      if (unit === 'month') { var y = Math.floor(v / 12), m = v - y * 12 + 1; return y + '-' + (m < 10 ? '0' : '') + m + '-01'; }
+      return +(+v).toFixed(6);
+    }
+    // what the server is sent: the column, and the range when it is narrowed (min from, below = up to but not including, max typed)
+    function slReq() {
+      var s = st.sl; if (!s || !s.col) return null;
+      var o = { col: s.col };
+      if (s.ex) { o.min = s.ex.from; o.max = s.ex.to; }
+      else if (s.unit) { if (s.lo !== null) o.min = slStart(s.lo, s.unit); if (s.hi !== null) o.below = slStart(s.hi + s.step, s.unit); }
+      return o;
+    }
+    // what the screen's OnFilterChanged gets: the column, its name, the range as shown, and what was sent
+    function slState() {
+      if (!slOn()) return null;
+      var o = slReq() || {};
+      o.caption = slCaption(o.col); o.text = slText();
+      return o;
+    }
+    function filtersChanged() {
+      if (st.opts.onFilterChanged) st.opts.onFilterChanged(st.filters.map(function (x) { return { chart: x.ch, text: x.text, where: x.where }; }), slState());
+    }
+    function slAnswer(r, sent) {
+      if (design) return;
+      var a = r && r.ok ? r.slider : null;
+      sl.counting = false; sl.wait = false;
+      if (!a) { if (sl.a) slShow(false); return; }
+      if (sl.drag) return;                       // dragging: letting go counts again anyway
+      sl.a = a;
+      var s = st.sl;
+      if (!s || s.col !== a.col || a.none || s.unit !== a.unit || s.step !== a.step) s = st.sl = { col: a.col, unit: a.unit, step: a.step, lo: null, hi: null, ex: null };
+      else if (!s.ex) {                          // the steps may have moved (an Ad Hoc query run again): keep the range inside them
+        if (s.lo !== null) { s.lo = slVal(slEdge(s.lo)); if (s.lo <= a.lo) s.lo = null; else if (s.lo > a.hi) s.lo = a.hi; }
+        if (s.hi !== null) { s.hi = slVal(slEdge(s.hi)); if (s.hi >= a.hi) s.hi = null; else if (s.hi < a.lo) s.hi = a.lo; }
+        if (s.lo !== null && s.hi !== null && s.lo > s.hi) s.hi = s.lo;
+      }
+      slDraw();
+      // the charts must be counted with the range the slider shows: when it moved, count once more (the server leaves out the range of
+      // a column it does not offer, so then nothing moved)
+      var now = JSON.stringify(slReq()), was = sent && sent.col === a.col ? JSON.stringify(sent) : JSON.stringify({ col: a.col });
+      if (now !== was && !sl.again) { sl.again = true; setTimeout(load, 0); } else sl.again = false;
+    }
+    function slBuild() {
+      var P = 'vs' + (++VSN), box = $('.vd-slider');
+      box.innerHTML = '<div class="vs" role="group" aria-label="Filter the dashboard">' +
+        '<label class="vs-l" for="' + P + '-col">Filter by</label><select id="' + P + '-col" data-s="col"></select><span class="one" data-s="one" hidden></span>' +
+        '<div class="rwrap"><div class="hist" data-s="hist" aria-hidden="true"></div><div class="rng"><div class="trk"><i data-s="fill"></i></div>' +
+        '<input type="range" data-s="lo" aria-label="From"><input type="range" data-s="hi" aria-label="Up to"></div>' +
+        '<div class="ends"><span data-s="e0"></span><span data-s="e1"></span></div></div>' +
+        '<span class="vbox" data-s="vbox"><button class="val" type="button" data-s="val" aria-expanded="false" aria-controls="' + P + '-ex" title="Click to type exact values">All</button></span>' +
+        '<button class="vs-clear" type="button" data-s="all" disabled>Clear all</button>' +
+        '<div class="exact" id="' + P + '-ex" data-s="ex" role="group" aria-label="Type exact values" hidden>' +
+        '<label>From <input data-s="xf"></label><label>To <input data-s="xt"></label>' +
+        '<button class="ob pri" type="button" data-s="xok">Apply</button><button class="ob" type="button" data-s="xno">Cancel</button>' +
+        '<span class="xmsg" data-s="xm" role="alert"></span></div>' +
+        '<p class="hint" data-s="hint" aria-live="polite" hidden></p></div>';
+      box.hidden = false;
+      el.classList.add('with-slider');           // one Clear all (the slider's) instead of the dashboard's own
+      ['lo', 'hi'].forEach(function (k) {
+        S(k).addEventListener('input', function () { sl.drag = true; slMoved(k); slShow(true); });
+        S(k).addEventListener('change', function () { sl.drag = false; slMoved(k); slRecount(); });
+      });
+      S('col').addEventListener('change', function () {
+        st.sl = { col: S('col').value, unit: null, step: null, lo: null, hi: null, ex: null };
+        slClose(false); sl.wait = true; slRecount();
+      });
+      S('val').addEventListener('click', function () { if (S('ex').hidden) slOpenExact(); else slClose(true); });
+      S('xok').addEventListener('click', slApply);
+      S('xno').addEventListener('click', function () { slClose(true); });
+      S('ex').addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { e.stopPropagation(); slClose(true); }
+        if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); slApply(); }
+      });
+      S('all').addEventListener('click', slClearAll);
+    }
+    function slDraw() {
+      var a = sl.a;
+      if (!S('val')) slBuild();
+      var cols = a.cols || [], sel = S('col'), lab = el.querySelector('.vd-slider .vs-l');
+      sel.innerHTML = cols.map(function (c) { return '<option value="' + esc(c.col) + '">' + esc(slCaption(c.col)) + '</option>'; }).join('');
+      sel.value = a.col; sel.hidden = cols.length < 2;
+      S('one').hidden = cols.length > 1; S('one').textContent = slCaption(a.col);
+      lab.textContent = cols.length < 2 ? 'Filter by:' : 'Filter by';
+      if (cols.length < 2) lab.removeAttribute('for'); else lab.setAttribute('for', sel.id);
+      if (!a.none) {
+        var n = slSteps(), r;
+        ['lo', 'hi'].forEach(function (k) { S(k).min = 0; S(k).max = n; S(k).step = 1; });
+        r = slRange(); S('lo').value = r.x; S('hi').value = r.e;
+        S('lo').dataset.lo = a.lo; S('lo').dataset.step = a.step;      // (for the page checks)
+        S('e0').textContent = slF(a.lo) + (a.foldLo ? ' or before' : '');
+        S('e1').textContent = slF(a.hi) + (a.foldHi ? (slIsDate() ? ' or after' : ' and above') : '');
+        slHist(); slStack(); slRoom();
+      }
+      slShow(false);
+    }
+    // the little bars over the track: records per step with the clicked bars, not the slider; one bar per step (past 120 steps, several)
+    function slHist() {
+      var a = sl.a, steps = slSteps(), g = Math.max(1, Math.ceil(steps / 120)), nb = Math.ceil(steps / g), d = slIsDate(), bars = [], i, j, mx = 1;
+      for (i = 0; i < nb; i++) {
+        var c = 0, z = Math.min(steps, (i + 1) * g);
+        for (j = i * g; j < z; j++) c += a.counts[j] || 0;
+        bars.push({ c: c, x: i * g, z: z }); mx = Math.max(mx, c);
+      }
+      sl.bars = bars;
+      S('hist').innerHTML = bars.map(function (b, k) {
+        var lo = slVal(b.x), hi = slVal(b.z - 1);
+        var name = k === 0 && a.foldLo ? slF(hi) + ' or before' : k === nb - 1 && a.foldHi ? slF(lo) + (d ? ' or after' : ' and above') : lo === hi ? slF(lo) : slF(lo) + ' – ' + slF(hi);
+        return '<i style="left:calc(9px + (100% - 18px) * ' + (b.x / steps).toFixed(4) + ' + 0.5px);width:calc((100% - 18px) * ' + ((b.z - b.x) / steps).toFixed(4) + ' - 1px);height:' +
+               (b.c ? Math.max(2, Math.round(b.c / mx * 40)) : 0) + 'px" data-tip="' + esc(name + '\n' + fmt(b.c) + ' ' + slNoun(b.c)) + '"></i>';
+      }).join('');
+    }
+    function slStack() { S('lo').style.zIndex = +S('lo').value >= slSteps() - 1 ? 3 : 1; S('hi').style.zIndex = 2; }
+    // the range text gets the width of its longest dragged form, so the slider does not change size while it is dragged
+    function slRoom() {
+      var a = sl.a, d = slIsDate(), cs = getComputedStyle(S('val'));
+      var cx = slRoom.c || (slRoom.c = document.createElement('canvas').getContext('2d'));
+      cx.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+      var lo = slF(a.lo), hi = slF(a.hi), long = [lo + ' – ' + hi, hi + ' – ' + hi, 'All', hi + (d ? ' or before' : ' or below'), lo + (d ? ' or after' : ' and above'), d ? hi + ' only' : hi];
+      S('vbox').style.minWidth = Math.ceil(Math.max.apply(null, long.map(function (t) { return cx.measureText(t).width; })) + 46) + 'px';
+    }
+    // the handles keep at least one block between them
+    function slMoved(which) {
+      var n = slSteps(), x = +S('lo').value, e = +S('hi').value, s = st.sl;
+      if (which === 'lo' && x > e - 1) x = e - 1;
+      if (which === 'hi' && e < x + 1) e = x + 1;
+      x = Math.max(0, Math.min(x, n - 1)); e = Math.max(x + 1, Math.min(e, n));
+      S('lo').value = x; S('hi').value = e;
+      s.ex = null; s.lo = x === 0 ? null : slVal(x); s.hi = e === n ? null : slVal(e - 1);
+      slStack();
+    }
+    function slShow(dragging) {
+      var a = sl.a, s = st.sl, root = el.querySelector('.vd-slider .vs');
+      if (!a || !root || !s) return;
+      root.classList.toggle('wait', !!sl.wait);
+      var none = !!a.none, val = S('val'), h = '', name = slCaption(a.col).toLowerCase();
+      S('lo').disabled = S('hi').disabled = val.disabled = none;
+      if (none) {
+        S('hist').innerHTML = ''; S('fill').style.width = '0'; S('e0').textContent = S('e1').textContent = '';
+        val.textContent = 'All'; val.classList.remove('on');
+      } else {
+        var n = slSteps(), r = slRange(), full = slFull();
+        S('fill').style.left = (r.x / n * 100) + '%'; S('fill').style.width = ((r.e - r.x) / n * 100) + '%';
+        val.textContent = slText(); val.classList.toggle('on', !full);
+        S('lo').setAttribute('aria-valuetext', r.oLo ? slF(slVal(r.x)) + ' or before' : slF(slVal(r.x)));
+        S('hi').setAttribute('aria-valuetext', r.oHi ? slF(slVal(r.e - 1)) + (slIsDate() ? ' or after' : ' and above') : slF(slVal(r.e - 1)));
+        [].forEach.call(S('hist').children, function (b, i) { var x = sl.bars[i]; b.classList.toggle('in', full || (x.z > r.x && x.x < r.e)); });
+      }
+      S('all').disabled = slFull() && !st.filters.length;
+      if (dragging && !none) {                   // counted from the little bars: no wait, no server
+        var rr = slRange(), cnt = slFull() ? (a.total != null ? a.total : sum(a.counts)) : sum(a.counts.slice(rr.x, rr.e));
+        h = '<b>' + fmt(cnt) + '</b> ' + esc(slNoun(cnt)) + ' <span class="go">· let go to update the charts</span>';
+      } else if (sl.counting) h = '<span class="go">Updating the charts…</span>';
+      else if (none) h = 'No ' + esc(slNoun(1)) + ' has a ' + esc(name) + ', so there is nothing to filter by.';
+      else if (!slFull() && a.blank) h = 'The <b>' + fmt(a.blank) + '</b> with no ' + esc(name) + ' are not counted.';
+      S('hint').innerHTML = h; S('hint').hidden = !h;
+    }
+    function slRecount() {
+      clearTimeout(sl.timer); sl.counting = true; slShow(false);
+      sl.timer = setTimeout(function () { filtersChanged(); load(); }, 300);   // keyboard steps: one count after the last one
+    }
+    // type exact values: dates as day-month-year, numbers as they are
+    function slOpenExact() {
+      var a = sl.a, s = st.sl, d = slIsDate(), xf = S('xf'), xt = S('xt');
+      xf.type = xt.type = d ? 'date' : 'number'; xf.step = xt.step = d ? '' : 'any';
+      if (s.ex) { xf.value = s.ex.from; xt.value = s.ex.to; }
+      else {
+        var r = slRange(), lo = slVal(r.x), hi = slVal(r.e - 1);
+        if (d) {
+          var mo = a.unit === 'month', y1 = mo ? Math.floor(hi / 12) : hi, m1 = mo ? hi - y1 * 12 + 1 : 12, last = new Date(y1, m1, 0).getDate();
+          xf.value = slStart(lo, a.unit); xt.value = y1 + '-' + (m1 < 10 ? '0' : '') + m1 + '-' + (last < 10 ? '0' : '') + last;
+        } else { xf.value = lo; xt.value = a.integer && a.step > 1 ? hi + a.step - 1 : hi; }
+        // a folded end ("1998 or before", "… and above") starts from the real first or last value, so Apply alone loses nothing
+        if (r.oLo && a.first != null) xf.value = a.first;
+        if (r.oHi && a.last != null) xt.value = a.last;
+      }
+      S('xm').textContent = ''; S('ex').hidden = false; S('val').setAttribute('aria-expanded', 'true'); xf.focus();
+    }
+    function slClose(focus) {
+      if (!S('ex')) return;
+      S('ex').hidden = true; S('val').setAttribute('aria-expanded', 'false');
+      if (focus) S('val').focus();
+    }
+    function slApply() {
+      var d = slIsDate(), A = S('xf').value, Z = S('xt').value, m = S('xm'), day = /^\d{4}-\d{2}-\d{2}$/;
+      if (A === '' || Z === '') { m.textContent = 'Fill in both boxes.'; return; }
+      if (d && !(day.test(A) && day.test(Z))) { m.textContent = 'Type the dates in full.'; return; }
+      if (d && (+A.slice(0, 4) < 1900 || +Z.slice(0, 4) > 2199)) { m.textContent = 'Pick dates from 1900 to 2199.'; return; }
+      var a1 = d ? A : +A, z1 = d ? Z : +Z;
+      if (!d && !(isFinite(a1) && isFinite(z1))) { m.textContent = 'Type a number in both boxes.'; return; }
+      if (a1 > z1) { m.textContent = '“From” must come before “To”.'; return; }
+      st.sl.ex = { from: a1, to: z1 }; st.sl.lo = st.sl.hi = null;
+      var r = slRange(); S('lo').value = r.x; S('hi').value = r.e; slStack();
+      slClose(true); slRecount();
+    }
+    // one Clear all: the slider and the bars clicked on the charts
+    function slClearAll() {
+      var s = st.sl; s.lo = s.hi = s.ex = null;
+      clearTimeout(sl.timer); slClose(false);
+      st.filters = [];
+      sl.counting = true; slDraw();
+      filtersChanged(); load();
     }
 
     // a row's widths add up to 12 (the last row may stop short); a chart hidden because the view has nothing to compare leaves the row
@@ -433,7 +703,7 @@
         var f = filterFor(c, key);
         if (f) st.filters.push(f);
       }
-      if (st.opts.onFilterChanged) st.opts.onFilterChanged(st.filters.map(function (x) { return { chart: x.ch, text: x.text, where: x.where }; }));
+      filtersChanged();
       load();
     }
     function filterFor(c, key) {
@@ -945,7 +1215,7 @@
       var u = e.target.closest('[data-unf]');
       if (u) {
         st.filters = u.dataset.unf === '*' ? [] : st.filters.filter(function (f) { return f.ch !== u.dataset.unf; });
-        if (st.opts.onFilterChanged) st.opts.onFilterChanged(st.filters.map(function (x) { return { chart: x.ch, text: x.text, where: x.where }; }));
+        filtersChanged();
         load(); return;
       }
       if (design) {
@@ -1000,6 +1270,8 @@
       /** the design: what the form keeps (the counter's card) */
       card: function () { return st.card; },
       filters: function () { return st.filters.map(function (x) { return { chart: x.ch, text: x.text, where: x.where }; }); },
+      /** the slider (17-Dec-2026): { col, caption, text, min, max, below }, or null when the dashboard has none */
+      slider: slState,
       answer: function () { return st.res; },
       undo: undo,
       reset: reset,
@@ -1007,13 +1279,13 @@
       /** a promise that settles when no count is running (Done waits for it) */
       idle: function () { return st.loading ? st.loading.then(function () { return st.loading ? st.loading : null; }) : Promise.resolve(); },
       destroy: function () {
-        ownClose(); ro.disconnect(); st.seq++; st.addSeq++; endDrag(); clearTimeout(toastT);
+        ownClose(); ro.disconnect(); st.seq++; st.addSeq++; endDrag(); clearTimeout(toastT); clearTimeout(sl.timer);
         el.removeEventListener('click', onClick); el.removeEventListener('keydown', onKey); el.removeEventListener('pointerover', onOver);
         el.removeEventListener('pointerout', onOut); el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerleave', onLeave);
         el.removeEventListener('focusin', onFocus); el.removeEventListener('focusout', onLeave); removeEventListener('scroll', onScroll, { capture: true });
         el.removeEventListener('pointerdown', onDown); el.removeEventListener('click', onClickCapture, true);
         document.removeEventListener('pointermove', onDocMove); document.removeEventListener('pointerup', onDocUp); document.removeEventListener('keydown', onDocKey, true);
-        el.innerHTML = ''; el.classList.remove('vdash', 'vd-busy', 'vd-design');
+        el.innerHTML = ''; el.classList.remove('vdash', 'vd-busy', 'vd-design', 'with-slider');
       }
     };
   }

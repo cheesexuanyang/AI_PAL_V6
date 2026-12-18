@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- FitCheck (17-Dec-2026): before new server DLLs go on the site - (1) every MecWise -> MecWise type/member reference still resolves
+       in a copy of the site's bin with the new DLLs swapped in (compared with the site as it is); (2) what changed between the site's
+       copy and the new build of each swapped DLL (types/members added or removed, methods whose IL differs).
+       usage: dotnet run (then) site-bin new-dll [new-dll ...] -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Mono.Cecil" Version="0.11.5" />
+  </ItemGroup>
+</Project>

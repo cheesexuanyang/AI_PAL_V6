@@ -9,11 +9,13 @@
    sends the query and the screen's values (its filter boxes), and counts again when the screen's Execute is pressed.
    Events: OnAfterRender (first numbers shown) and OnFilterChanged (a filter added or removed) name methods of the screen's program;
    they are called through the screen's .NET object, so the method needs [JSInvokable] and takes one string (JSON):
-     { field, view, rows } / { field, filters: [{ chart, text, where }] }. The box also raises the DOM event "vdash:filterchanged". */
+     { field, view, rows } / { field, filters: [{ chart, text, where }], slider }. The box also raises the DOM event "vdash:filterchanged".
+   The slider (17-Dec-2026): an item with Slider on gets a range slider (the server reads the item's settings); the reader's column and
+   range go with each count, and OnFilterChanged gets slider: { col, caption, text, min, max, below }. */
 (function () {
     'use strict';
     if (window.VDashScreen) { window.VDashScreen.scan(); return; }
-    var VER = '20261210c', live = [], loading = null, queued = false;
+    var VER = '20261217a', live = [], loading = null, queued = false;
 
     function loadDrawing() {
         if (window.ViewDashboard) return Promise.resolve();
@@ -99,9 +101,10 @@
                 scrollBox: host,
                 fetch: function (req) {
                     // req.wait: "Keep waiting" was pressed after the first try stopped (10-Dec-2026)
-                    if (d.vdashFrom !== 'query') return post({ screen: screen, field: field, filters: req.filters, wait: !!req.wait });
+                    // req.slider: the reader's slider column and range (17-Dec-2026); the server uses it only when the item has Slider on
+                    if (d.vdashFrom !== 'query') return post({ screen: screen, field: field, filters: req.filters, slider: req.slider, wait: !!req.wait });
                     return screenValues(host, field).then(function (vals) {
-                        return post({ screen: screen, field: field, filters: req.filters, query: queryOnScreen(), params: vals, wait: !!req.wait });
+                        return post({ screen: screen, field: field, filters: req.filters, slider: req.slider, query: queryOnScreen(), params: vals, wait: !!req.wait });
                     });
                 },
                 onAnswer: function (res) {
@@ -109,8 +112,9 @@
                     shown = true;
                     callScreen(host, field, d.vdashOnrender, { field: field, view: res.view, rows: res.rowsAll });
                 },
-                onFilterChanged: function (filters) {
+                onFilterChanged: function (filters, slider) {
                     var payload = { field: field, filters: filters };
+                    if (slider) payload.slider = slider;
                     host.dispatchEvent(new CustomEvent('vdash:filterchanged', { bubbles: true, detail: payload }));
                     callScreen(host, field, d.vdashOnfilter, payload);
                 }
