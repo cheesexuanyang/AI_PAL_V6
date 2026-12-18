@@ -54,7 +54,9 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
                 {
                     string err;
                     var v = DashboardGate.Open(db, connectionString, compCode, viewName, out err);
-                    if (v == null) return Fail(err);
+                    // 18-Dec-2026: "refused" = the safety check said no (not a slow or failed ask) - the Form Builder holds only this
+                    // against a view, and a screen following its form's view words it as the form's view
+                    if (v == null) { var no = Fail(err); no["refused"] = true; return no; }
                     viewName = v.Name;
                     // Ad Hoc (10-Dec-2026): a query shows some of its view's columns; the dashboard uses only those ({ columns:[...] },
                     // set by the server from the query, never by the reader)

@@ -159,19 +159,29 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
                 List<object[]> card = hasList
                     ? db.Rows("SELECT OBJ_TYPE, IS_HISTORY, CAPTION FROM dbo.AI_VIEW_CATALOG WHERE OBJ_NAME = @n", DashDb.P("@n", name))
                     : new List<object[]>();
-                if (card.Count == 0 || !string.Equals(((string)card[0][0] ?? "").Trim(), "VIEW", StringComparison.OrdinalIgnoreCase))
+                // 18-Dec-2026: a form's own view (a form's Base View) that is not on the list yet - a new form whose view was made after
+                // the list was built - is checked here with the list's own rules, as on a database without the list
+                if (card.Count == 0 && IsFormView(db, name))
                 {
-                    error = name + " is not one of the views offered for dashboards: the views in the View Builder's list, and the views " +
-                            "published from the View Builder for your company.";
-                    return null;
+                    error = OpenFromDatabase(db, dv);
+                    if (error != null) return null;
                 }
-                if (Convert.ToBoolean(card[0][1]))
+                else
                 {
-                    error = name + " is a history copy (audit, archive, log or backup), so it is not offered for dashboards.";
-                    return null;
+                    if (card.Count == 0 || !string.Equals(((string)card[0][0] ?? "").Trim(), "VIEW", StringComparison.OrdinalIgnoreCase))
+                    {
+                        error = name + " is not one of the views offered for dashboards: the views in the View Builder's list, and the views " +
+                                "published from the View Builder for your company.";
+                        return null;
+                    }
+                    if (Convert.ToBoolean(card[0][1]))
+                    {
+                        error = name + " is a history copy (audit, archive, log or backup), so it is not offered for dashboards.";
+                        return null;
+                    }
+                    dv.Source = "list";
+                    dv.Caption = card[0][2] is string s && s.Trim().Length > 0 ? s.Trim() : name;
                 }
-                dv.Source = "list";
-                dv.Caption = card[0][2] is string s && s.Trim().Length > 0 ? s.Trim() : name;
             }
 
             // the columns as the view has them today
@@ -230,6 +240,17 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
                 if (bal.Length >= 6) dv.Marks = YearMarks(dv, bal[3], bal[4], bal[5]);
             }
             return dv;
+        }
+
+        /// <summary>Is the view some form's own view (a Base View in the Form Builder's forms, DDM_FORMS)? 18-Dec-2026: such a view may
+        /// be used before the View Builder's list has it. A database without DDM_FORMS: no.</summary>
+        static bool IsFormView(DashDb db, string name)
+        {
+            try
+            {
+                return db.Rows("SELECT TOP 1 1 FROM dbo.DDM_FORMS WHERE LTRIM(RTRIM(BASE_VIEW)) = @n", DashDb.P("@n", name)).Count > 0;
+            }
+            catch (System.Data.SqlClient.SqlException) { return false; }
         }
 
         /// <summary>Tests only: the marks per view name { BAL_COLS, PER_COLS, LATEST_BY [, YEAR_FROM, YEAR_TO, UNIT_COL] } instead of the

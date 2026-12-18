@@ -106,6 +106,12 @@ fieldset legend {
 .epf-vpick .field-picklist { cursor: default; }
 /* as the pick list's own (scoped) CSS in MecWise.Blazor.Components, which does not reach this box */
 .epf-vpick .field-picklist-button { border-color: #ced4da; width: 34px; padding-left: 7px; }
+/* 18-Dec-2026, this form's own view: the list button's ring when the form's view can't be used (the pick list is the way on), and the
+   link back to the form's view under a picked view (the approved prototype For6EgVLLPei3knYEFVcVe) */
+.epf-vpick .field-picklist-button.epf-vpick-ready { box-shadow: 0 0 0 3px #ffb02e; animation: epf-vpick-ring 1.6s ease-in-out 3; position: relative; z-index: 3; }
+@keyframes epf-vpick-ring { 50% { box-shadow: 0 0 0 6px rgba(255, 176, 46, .35); } }
+.epf-vpick-useform { padding: 2px 0 0; font-size: 12.5px; text-decoration: underline; }
+.epf-vpick-useform[hidden] { display: none; }
 /* "Pick List": a MecWise pick list's popup (theme: .modal-*, .dialog-title, the grid), over the Form Builder's settings window (z-index 10000) */
 .epf-pl-modal { display: block; z-index: 100050; }
 .epf-pl-backdrop { z-index: 100040; }

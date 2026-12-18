@@ -7032,10 +7032,12 @@ class epfDashboardField extends FieldComponent {
                                 type: "select",
                                 key: "viewFrom",
                                 label: "ViewFrom",
-                                tooltip: "Where the dashboard's view comes from. A view I pick: the View list below (a normal form). The query open on the screen: for Ad Hoc Query (NEW) - the dashboard shows whichever query is opened, with the program's picks.",
+                                // 18-Dec-2026: "A view I pick" became "Select dashboard view" (the user's name): the View box below starts on
+                                // this form's own view (its Base View) and a view picked there stays as picked. The value stays "typed".
+                                tooltip: "Where the dashboard's view comes from. Select dashboard view: this form's own view, or another one you pick with the list button. The query open on the screen: for Ad Hoc Query (NEW) - the dashboard shows whichever query is opened, with the program's picks.",
                                 labelPosition: "left-right",
                                 widget: "html5",
-                                data: { values: [{ label: "A view I pick", value: "typed" }, { label: "The query open on the screen", value: "query" }] }
+                                data: { values: [{ label: "Select dashboard view", value: "typed" }, { label: "The query open on the screen", value: "query" }] }
                             },
                             {
                                 type: "htmlelement",
@@ -7049,13 +7051,14 @@ class epfDashboardField extends FieldComponent {
                                 // 14-Dec-2026 (the boss's ask; was a dropdown since 10-Dec): a box with a pick list - the list button, or
                                 // typing in the box, opens "Pick List - View", searched by the view's name or description; the views
                                 // published from the View Builder for your company first. The value is still the view's name, so forms
-                                // saved before keep theirs.
+                                // saved before keep theirs. 18-Dec-2026: empty = this form's own view (its Base View): the box shows it,
+                                // and the dashboard follows the form when its Base View changes.
                                 input: true,
                                 tableView: true,
                                 type: "epfDashViewPick",
                                 key: "view",
                                 label: "View",
-                                tooltip: "The database view the dashboard counts. Click the list button (or type in the box) to pick one: search by the view's name or by words from its description. The views published from the View Builder for your company come first.",
+                                tooltip: "The database view the dashboard counts: this form's own view, unless you pick another one with the list button (or type in the box): search by the view's name or by words from its description. The views published from the View Builder for your company come first.",
                                 labelPosition: "left-right",
                                 placeholder: "Pick a view (click the list button)",
                                 clearOnHide: false,
@@ -7093,9 +7096,10 @@ class epfDashboardField extends FieldComponent {
                                 labelPosition: "left-right",
                                 disabled: true,
                                 persistent: false,
+                                // a design counts only on the view it was made for (18-Dec-2026: a following item's form view may change)
                                 calculateValue: "var n = data.dashboard && data.dashboard.rows ? data.dashboard.rows.reduce(function (s, r) { return s + r.length; }, 0) : 0; " +
                                                 "value = data.viewFrom === 'query' ? 'Follows the query open on the screen (the program picks its charts)' : " +
-                                                "data.useProgramPicks === false && data.dashboard ? 'Designed on ' + (data.designedOn || '') + ' (' + n + ' charts)' : 'The program\\'s picks, made from the view each time the form opens';"
+                                                "epfDashDesignFits(data) ? 'Designed on ' + (data.designedOn || '') + ' (' + n + ' charts)' : 'The program\\'s picks, made from the view each time the form opens';"
                             },
                             {
                                 input: true,
@@ -7279,13 +7283,31 @@ class epfDashboardField extends FieldComponent {
         };
     }
 
-    // the stand-in in the designer, like ChatBox's: an icon, and which view it counts
+    // the stand-in in the designer, like ChatBox's: an icon, and which view it counts (18-Dec-2026: an empty View is this form's view)
     render(children) {
+        if (_epfDashStandIns.indexOf(this) < 0) _epfDashStandIns.push(this);     // redrawn when this form's Base View changes
         var height = this.component.height;
         if (height < 300) height = 300;
-        var view = String(this.component.view || "").trim();
+        var own = String(this.component.view || "").trim();
         var fromQuery = this.component.viewFrom === "query";
-        var designed = this.component.useProgramPicks === false && this.component.dashboard;
+        var form = own || fromQuery ? "" : epfDashFormView();
+        var designed = epfDashDesignFits(this.component);
+        var capText;
+        if (fromQuery) capText = "Follows the query open on the screen";
+        else if (form) {
+            // the form's view is checked by the server: until the answer comes, the caption does not say it can't be used
+            var hit = epfDashCheck(form), self = this;
+            if (hit.refused) capText = "This form's view can't be used · " + form;
+            else capText = "This form's view · " + form + (designed ? " · designed" : "");
+            if (!hit.done && !this._epfRedrawOnCheck) {
+                this._epfRedrawOnCheck = true;
+                hit.promise.then(function (h) {
+                    self._epfRedrawOnCheck = false;
+                    if (h.refused && self.element && document.body.contains(self.element)) { try { self.redraw(); } catch (e) { } }
+                });
+            }
+        }
+        else capText = own ? "View " + own + (designed ? " · designed" : "") : "No view yet";
 
         var wrapper = $("<div></div>");
         var container = $("<div></div>")
@@ -7304,7 +7326,7 @@ class epfDashboardField extends FieldComponent {
             .css("margin-top", "10px")
             .css("color", "silver")
             .css("font-size", "14px")
-            .text(fromQuery ? "Follows the query open on the screen" : view ? "View " + view + (designed ? " · designed" : "") : "No view yet");
+            .text(capText);
 
         container.append(icon);
         container.append(caption);
@@ -7487,31 +7509,162 @@ function epfDashboardPickList(current, text) {
     });
 }
 
-// The View box: the server checks the view (allowed, company column, how many rows) once it stops changing; the answer shows as the
-// box's usual red message. A view the server could not be asked about is not held against the box.
-var _epfDashChecks = {}, _epfDashCheckTimer = null;
-function epfDashboardViewError(input, instance) {
-    var v = String(input || "").trim().toUpperCase();
-    if (!v) return "";
-    var hit = _epfDashChecks[v];
-    if (hit && hit.done) return hit.ok ? "" : hit.error;
-    if (!hit || !hit.pending) {
-        hit = _epfDashChecks[v] = { done: false, pending: false };
-        clearTimeout(_epfDashCheckTimer);
-        _epfDashCheckTimer = setTimeout(function () {
-            hit.pending = true;
-            epfDashboardFetch({ view: v, checkOnly: true }).then(function (r) {
-                hit.done = true; hit.ok = !!(r && r.ok); hit.error = (r && r.error) || ""; hit.rows = r && r.rowsAll;
-                // a design made for another view does not fit this one: back to the program's picks
-                var root = instance && instance.root, d = root && root.data;
-                if (hit.ok && d && d.dashboard && String(d.dashboard.view || "").toUpperCase() !== v) {
-                    epfDashboardSet(root, "dashboard", null); epfDashboardSet(root, "designedOn", ""); epfDashboardSet(root, "useProgramPicks", true);
-                }
-            }, function () { delete _epfDashChecks[v]; }).then(function () {
-                if (instance && instance.triggerChange) instance.triggerChange();
-            });
-        }, 500);
+// ---------- this form's own view (18-Dec-2026, the approved prototype For6EgVLLPei3knYEFVcVe) ----------
+// A Dashboard whose View is empty counts this form's own view: the Base View on the Form Builder's Data page. That page keeps it in
+// a DevExpress text box ("..._BASE_VIEW", on the page in the Designer view too), found from the builder's own element upwards so
+// another screen's box is never read. No box (the builder used elsewhere): no form view, and an empty View is "No view yet" as before.
+// 18-Dec-2026 (acceptance test): the builder draws its items BEFORE render_formio_form's "await Formio.builder(...)" answers, so on
+// that first drawing _formioBuilder is not set yet (or is an earlier form's, no longer on the page) and a saved Dashboard that uses
+// this form's view said "No view yet" until something drew it again. Then: the page's Base View box, when the page has exactly one.
+function epfDashFormViewBox() {
+    var sel = '[id$="__BASE_VIEW"][field-type="dxTextBox"]';
+    var b = typeof _formioBuilder !== "undefined" ? _formioBuilder : null, box = null;
+    if (b && b.element && document.body.contains(b.element)) {
+        for (var p = b.element; p && p !== document.documentElement && !box; p = p.parentElement) box = p.querySelector(sel);
+    } else {
+        var all = document.querySelectorAll(sel);
+        if (all.length === 1) box = all[0];
     }
+    if (!box || !window.DevExpress || !DevExpress.ui || !DevExpress.ui.dxTextBox) return null;
+    try { return DevExpress.ui.dxTextBox.getInstance(box) || null; } catch (e) { return null; }
+}
+function epfDashFormView() {
+    var box = epfDashFormViewBox();
+    if (!box) return "";
+    epfDashWatchFormView(box);
+    return String(box.option("value") || "").trim();
+}
+
+// When someone changes the form's Base View (typing in it, not the page loading another form), the dashboards that use the form's
+// view follow it: a short message says so (on a form that has a Dashboard), and their stand-ins show the new view. A design made for
+// the old view stays with the item but no longer fits: the form shows the program's picks until it is designed again.
+var _epfDashWatched = null;
+function epfDashWatchFormView(box) {
+    if (!box || box === _epfDashWatched) return;
+    _epfDashWatched = box;
+    var last = String(box.option("value") || "").trim().toUpperCase();
+    box.on("valueChanged", function (e) {
+        var now = String(e.value || "").trim().toUpperCase(), old = last;
+        last = now;
+        if (now === old) return;
+        if (e.event) epfDashFormViewChanged(old, now);
+        else epfDashRedrawStandIns();       // filled by the page itself (a form loading): the stand-ins show it, no message
+    });
+}
+// 18-Dec-2026 (acceptance test): every Dashboard stand-in drawn on the page (render() lists itself), not the ones _formioBuilder holds:
+// when another form's builder was open in the same page, the page fills this form's Base View box while _formioBuilder may still be
+// the other form's, and this form's stand-in kept the other form's view.
+var _epfDashStandIns = [];
+function epfDashRedrawStandIns() {
+    _epfDashStandIns = _epfDashStandIns.filter(function (c) { return c.element && document.body.contains(c.element); });
+    _epfDashStandIns.slice().forEach(function (c) { try { c.redraw(); } catch (x) { } });
+}
+function epfDashFormViewChanged(old, now) {
+    var b = typeof _formioBuilder !== "undefined" ? _formioBuilder : null;
+    if (!b || !b.form) return;
+    var all = [];
+    Formio.Utils.eachComponent(b.form.components || [], function (c) { if (c.type === "epfDashboardField") all.push(c); }, true);
+    if (!all.length) return;
+    var redraw = epfDashRedrawStandIns;
+    redraw();
+    if (!now) return;
+    var follow = all.filter(function (c) { return c.viewFrom !== "query" && !String(c.view || "").trim(); });
+    var lost = follow.filter(function (c) { return c.useProgramPicks === false && c.dashboard && String(c.dashboard.view || "").toUpperCase() === old; })
+                     .map(function (c) { return c.name || c.key; });
+    epfDashCheck(now).promise.then(function (h) {
+        var msg = "This form's view is now " + now + ". " +
+            (follow.length === 1 ? "1 dashboard uses this form's view and follows it" : follow.length ? follow.length + " dashboards use this form's view and follow it" : "A new Dashboard will start on it") +
+            (h.refused ? ", but it can't be used: " + epfDashWhy(now, h.error) : ".") +
+            (lost.length ? " " + lost.join(", ") + " had a design for " + old + ": it shows the program's picks until it is designed again." : "");
+        if (window.DevExpress && DevExpress.ui && DevExpress.ui.notify) DevExpress.ui.notify(msg, h.refused ? "warning" : "info", 8000);
+        if (h.refused) redraw();
+    });
+}
+
+// The server's check of a view (allowed, company column, how many rows), asked once per view while a settings window is open:
+// { done, ok, refused, error, rows, promise }. Only the server's safety check saying no is "refused" (this form's view can't be
+// used). No answer, a slow count or a failed ask is answered but not known: nothing is held against this form's view, and it is
+// not asked again straight away (that could ask without end) - views refused or not known are asked again when a settings window
+// opens (epfDashForgetChecks: a form saved since, a database that was slow).
+var _epfDashChecks = {};
+function epfDashCheck(view) {
+    var v = String(view || "").trim().toUpperCase();
+    var hit = _epfDashChecks[v];
+    if (!hit) {
+        hit = _epfDashChecks[v] = { done: false };
+        hit.promise = epfDashboardFetch({ view: v, checkOnly: true }).then(function (r) {
+            hit.ok = !!(r && r.ok); hit.refused = !!(r && !r.ok && r.refused); hit.error = (r && r.error) || ""; hit.rows = r && r.rowsAll;
+            hit.done = true;
+            return hit;
+        }, function () { hit.ok = false; hit.refused = false; hit.error = ""; hit.done = true; return hit; });
+    }
+    return hit;
+}
+function epfDashForgetChecks() {
+    Object.keys(_epfDashChecks).forEach(function (k) { var h = _epfDashChecks[k]; if (h.done && !h.ok) delete _epfDashChecks[k]; });
+}
+
+// the server's reason, said about "it" (this form's view): "SV_X has no company column ... It is not offered." -> "it has no company
+// column ..." (the same words as the screen's message, DashboardShow.Why)
+function epfDashWhy(view, err) {
+    var r = String(err || "").replace(/\s*It is not offered\.?$/, "").replace(/, so it is not offered for dashboards\.?$/, ".");
+    var v = String(view || "");
+    if (r.toUpperCase().indexOf(v.toUpperCase() + " ") === 0) r = "it " + r.slice(v.length + 1);
+    else if (r.toUpperCase().indexOf(v.toUpperCase() + "'S ") === 0) r = "its " + r.slice(v.length + 3);
+    else if (/^There is no view called/.test(r)) r = "there is no view with that name in the database.";
+    return r;
+}
+
+// the item's view: the one picked in the View box, else this form's own view
+function epfDashItemView(data) {
+    return String((data && data.view) || "").trim() || epfDashFormView();
+}
+
+// a design counts only on the view it was made for (18-Dec-2026: an item that follows the form may be on another view now)
+function epfDashDesignFits(data) {
+    if (!data || data.useProgramPicks !== false || !data.dashboard) return false;
+    var made = String(data.dashboard.view || "").trim().toUpperCase();
+    return !made || made === epfDashItemView(data).toUpperCase();
+}
+
+// a design made for another view does not fit this one: back to the program's picks. 18-Dec-2026: on every check of the box, not only
+// on a view's first one (a view checked before - in another item's settings - kept the other view's design).
+function epfDashFitDesign(instance, v) {
+    var root = instance && instance.root, d = root && root.data;
+    if (!d || !d.dashboard || String(d.dashboard.view || "").toUpperCase() === v || root._epfFitting) return;
+    root._epfFitting = true;
+    setTimeout(function () {
+        root._epfFitting = false;
+        var dd = root.data;
+        if (!dd || !dd.dashboard || String(dd.dashboard.view || "").toUpperCase() === v || epfDashItemView(dd).toUpperCase() !== v) return;
+        epfDashboardSet(root, "dashboard", null); epfDashboardSet(root, "designedOn", ""); epfDashboardSet(root, "useProgramPicks", true);
+        if (root.triggerChange) root.triggerChange();
+    }, 0);
+}
+
+// The View box's red message: the server's answer for the box's view. An empty box is this form's view: when that can't be used,
+// the message says why, and the box shows it before anything is touched (Form.io keeps an untouched box's message hidden).
+function epfDashboardViewError(input, instance) {
+    var own = String(input || "").trim(), v = (own || epfDashFormView()).toUpperCase();
+    if (!v) return "";
+    var hit = epfDashCheck(v);
+    if (!hit.done) {
+        if (instance && instance._epfWaitingFor !== v) {
+            instance._epfWaitingFor = v;
+            hit.promise.then(function () {
+                if (instance._epfWaitingFor === v) instance._epfWaitingFor = null;
+                if (instance.paintState) instance.paintState();
+                if (instance.triggerChange) instance.triggerChange();
+            });
+        }
+        return "";
+    }
+    if (own && !hit.ok) return hit.error;                 // a picked view: the server's words, as before
+    if (hit.refused) {
+        if (instance && instance.pristine && instance.setPristine) instance.setPristine(false);
+        return "This form's view can't be used: " + epfDashWhy(v, hit.error) + " Pick another view with the list button.";
+    }
+    if (hit.ok) epfDashFitDesign(instance, v);
     return "";
 }
 
@@ -7546,12 +7699,12 @@ function epfLoadViewDashboard() {
 async function epfDashboardDesign(button, data) {
     var root = button.root, viewComp = root.getComponent("view");
     if (data.viewFrom === "query") return;                // follows the query on the screen: nothing to design (the button is hidden)
-    var view = String(data.view || "").trim();
+    var view = epfDashItemView(data);                     // the picked view, else this form's own view
     if (!view) { if (viewComp) viewComp.setCustomValidity("Pick the view first.", true); return; }
-    if (epfDashboardViewError(view, viewComp)) return;
+    if (epfDashboardViewError(data.view, viewComp)) return;
     try { await epfLoadViewDashboard(); }
     catch (e) { if (viewComp) viewComp.setCustomValidity("The design window could not be loaded: " + e.message, true); return; }
-    var keep = data.useProgramPicks === false && data.dashboard && String(data.dashboard.view || "").toUpperCase() === view.toUpperCase();
+    var keep = epfDashDesignFits(data) && !!data.dashboard.view;
     var card = await ViewDashboard.design({ view: view, dashboard: keep ? data.dashboard : null, fetch: epfDashboardFetch, label: data.label || data.name });
     if (!card) return;
     epfDashboardSet(root, "dashboard", card);
@@ -7564,9 +7717,18 @@ async function epfDashboardDesign(button, data) {
 // grey list button joined to it, showing "NAME (description)" (MecWise's code + description) except while the box has the cursor.
 // The button opens the "Pick List"; so do a click in the box and typing or pasting in it (what was typed starts the search); Delete
 // or Backspace empties it. The setting itself is Form.io's own input, kept hidden: always the view's name, never the text shown.
+// 18-Dec-2026: empty = this form's own view. The box shows it; picking it from the list keeps the box empty (it keeps following the
+// form); under a picked view, "Use this form's view (X)" goes back (not when the form's view can't be used: then the list button
+// gets a ring, and the red message says why).
 class epfDashViewPick extends Formio.Components.components.textfield {
     static schema(...extend) {
         return Formio.Components.components.textfield.schema({ type: "epfDashViewPick", key: "view", label: "View" }, ...extend);
+    }
+
+    // a settings window opening: views refused or not known before are asked again
+    init() {
+        super.init();
+        epfDashForgetChecks();
     }
 
     renderElement(value, index) {
@@ -7574,12 +7736,17 @@ class epfDashViewPick extends Formio.Components.components.textfield {
             '<input type="text" class="form-control field-picklist field-picklist-pickonly" ref="pickShow" readonly autocomplete="off"' +
             ' placeholder="' + epfDashEsc(this.component.placeholder || "") + '" aria-label="View">' +
             '<div class="input-group-append"><button type="button" class="btn btn-outline-secondary field-picklist-button" ref="pickOpen"' +
-            ' aria-label="Pick a view from the list" title="Pick a view"><span class="oi oi-list" aria-hidden="true"></span></button></div></div>';
+            ' aria-label="Pick a view from the list" title="Pick a view"><span class="oi oi-list" aria-hidden="true"></span></button></div></div>' +
+            '<button type="button" class="btn btn-link epf-vpick-useform" ref="useForm" hidden></button>';
     }
 
     attach(element) {
         var r = super.attach(element);
-        this.loadRefs(element, { pickOpen: "single", pickShow: "single" });
+        this.loadRefs(element, { pickOpen: "single", pickShow: "single", useForm: "single" });
+        if (this.refs.useForm) {
+            var me = this;
+            this.addEventListener(this.refs.useForm, "click", function (e) { e.preventDefault(); me.pickView(""); });
+        }
         var self = this, show = this.refs.pickShow;
         if (show) {
             this.addEventListener(show, "click", function () { self.openPick(""); });
@@ -7612,29 +7779,53 @@ class epfDashViewPick extends Formio.Components.components.textfield {
         var self = this;
         if (this._picking || this.disabled) return;
         this._picking = true;
-        epfDashboardPickList(this.dataValue, text).then(function (name) {
+        epfDashboardPickList(this.dataValue || epfDashFormView(), text).then(function (name) {
             self._picking = false;
             if (name && name !== self.dataValue) self.pickView(name);
         });
     }
 
+    // picking this form's own view = "this form's view": the box stays empty, so the dashboard keeps following the form
     pickView(name) {
+        var form = epfDashFormView();
+        if (name && form && String(name).trim().toUpperCase() === form.toUpperCase()) name = "";
         this.setValue(name, { modified: true });
     }
 
     // the box's text: the name while it has the cursor, else "NAME (description)" from the list - a view saved before that is not on
-    // the list any more says so (its red check message says why)
+    // the list any more says so (its red check message says why). Empty: this form's own view (a new form's view, not on the list
+    // yet, shows its name only).
     showDesc() {
-        var self = this, box = this.refs && this.refs.pickShow, v = String(this.dataValue || "").trim();
+        var self = this, box = this.refs && this.refs.pickShow, own = String(this.dataValue || "").trim();
         if (!box) return;
+        var v = own || epfDashFormView();
         box.value = v;
+        this.paintState();
         if (!v || this._focused) return;
         epfDashboardViewList().then(function (r) {
             var b = self.refs && self.refs.pickShow;
-            if (!b || self._focused || String(self.dataValue || "").trim() !== v) return;
+            if (!b || self._focused || epfDashItemView({ view: self.dataValue }) !== v) return;
             var hit = r.items.filter(function (i) { return i.n.toUpperCase() === v.toUpperCase(); })[0];
-            b.value = hit ? v + " (" + (hit.d || hit.n) + ")" : r.error ? v : v + " (not on the list of views)";
+            b.value = hit ? v + " (" + (hit.d || hit.n) + ")" : r.error || !own ? v : v + " (not on the list of views)";
         });
+    }
+
+    // the list button's ring when this form's view can't be used (the pick list is the way on), and the link back to the form's
+    // view under a picked view (hidden when there is no form view, or it can't be used)
+    paintState() {
+        var btn = this.refs && this.refs.pickOpen, link = this.refs && this.refs.useForm;
+        if (!btn && !link) return;
+        var self = this, own = String(this.dataValue || "").trim(), form = epfDashFormView();
+        var hit = form ? epfDashCheck(form) : null, formBad = !!(hit && hit.refused);
+        if (hit && !hit.done && !this._epfPaintWait) {
+            this._epfPaintWait = true;
+            hit.promise.then(function () { self._epfPaintWait = false; self.paintState(); });
+        }
+        if (btn) btn.classList.toggle("epf-vpick-ready", !own && formBad);
+        if (link) {
+            link.hidden = !own || !form || formBad;
+            link.textContent = "Use this form's view (" + form + ")";
+        }
     }
 }
 Formio.use({ components: { epfDashViewPick: epfDashViewPick } });
@@ -7645,7 +7836,10 @@ Formio.use({ components: { epfDashViewPick: epfDashViewPick } });
 // picks:[the program's picks] }, or { error } and asked again the next time.
 var _epfSliderLists = {};
 function epfDashSliderKey(data) {
-    var view = String((data && data.view) || "").trim().toUpperCase();
+    // 18-Dec-2026: an empty View is this form's own view. The columns are read only while the slider's settings show (Slider True,
+    // not a query's - the program picks those): reading them copies the view, too slow for every new Dashboard.
+    var on = !!data && data.viewFrom !== "query" && data.slider === true;
+    var view = on ? epfDashItemView(data).toUpperCase() : "";
     var card = data && data.useProgramPicks === false && data.dashboard && String(data.dashboard.view || "").toUpperCase() === view ? data.dashboard : null;
     return { view: view, card: card, key: view + "|" + (card ? JSON.stringify(card) : "") };
 }

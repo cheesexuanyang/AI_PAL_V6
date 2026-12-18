@@ -33,6 +33,7 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
             if (screen == null || field == null || !Id.IsMatch(screen) || !Id.IsMatch(field)) return Fail("The screen or the dashboard's name is not valid.");
             string view, picks, from;
             JObject design = null, sl = null;
+            bool formView = false;
             try
             {
                 using (var db = new DashDb(connectionString) { Timeout = 10 })
@@ -46,8 +47,15 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
                     from = ((string)x.Element("V6ViewFrom") ?? "").Trim();
                     sl = SliderAsk(x, slider);
                     if (from == "query") return Query(db, connectionString, compCode, filters, open, mayUse, wait, sl);
+                    // 18-Dec-2026: an empty View is this form's own view - the screen's Base View - so the dashboard follows the form
+                    formView = view.Length == 0;
+                    if (formView)
+                    {
+                        var bv = db.Rows("SELECT TOP 1 BASE_VIEW FROM EPF_SCRN WHERE SCRN_ID = @s", DashDb.P("@s", screen));
+                        view = bv.Count > 0 ? Convert.ToString(bv[0][0]).Trim() : "";
+                    }
                     if (view.Length == 0) return Fail("The dashboard has no view yet: pick one in its settings in the Form Builder.");
-                    if (picks == "N") design = SavedDesign(db, screen, field, view);
+                    if (picks == "N") design = SavedDesign(db, screen, field, formView ? "" : view, view);
                 }
             }
             catch (Exception e)
@@ -55,7 +63,12 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
                 return Fail("The dashboard's settings could not be read: " + e.Message);
             }
 
-            return Count(connectionString, compCode, view, design, Clicks(filters), null, null, wait, sl);
+            var res = Count(connectionString, compCode, view, design, Clicks(filters), null, null, wait, sl);
+            // the form's view that can't be used: why, in the words of the Form Builder's red message (the counter's own safety check -
+            // the view is opened once per ask)
+            if (formView && (bool?)res["refused"] == true)
+                return Fail("This form's view, " + view + ", can't be used: " + Why(view, Convert.ToString(res["error"])) + " Pick another view in the dashboard's settings in the Form Builder.");
+            return res;
         }
 
         /// <summary>The slider's request for the counter (17-Dec-2026): the item's columns and starting column with the reader's column
@@ -162,8 +175,13 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
 
         /// <summary>The design saved with the form's item (the screen is made from it on the same Save), for the screen's view; null when
         /// there is none. DDM_FORMS_FIELDS is large (every form's items, hundreds of MB) and keyed by project + form + item, so the form's
-        /// project comes from DDM_FORMS first and each read is a key lookup. A form copied into another project: the newest save.</summary>
-        public static JObject SavedDesign(DashDb db, string screen, string field, string view)
+        /// project comes from DDM_FORMS first and each read is a key lookup. A form copied into another project: the newest save.
+        /// 18-Dec-2026: itemView is the item's View as saved ("" = this form's view), used the view the screen counts; a design made for
+        /// another view (the form's Base View changed since, or a design kept by mistake when the View changed) is not used: the program
+        /// picks instead.</summary>
+        public static JObject SavedDesign(DashDb db, string screen, string field, string view) { return SavedDesign(db, screen, field, view, view); }
+
+        public static JObject SavedDesign(DashDb db, string screen, string field, string itemView, string used)
         {
             JObject best = null; DateTime bestAt = DateTime.MinValue;
             foreach (var p in db.Rows("SELECT PROJ_CODE FROM DDM_FORMS WHERE FORM_ID = @s", DashDb.P("@s", screen)))
@@ -173,12 +191,26 @@ namespace MecWise.Blazor.Api.Services.ChatApp.Dashboard
                 {
                     var item = JObject.Parse(Convert.ToString(d[0]));
                     if (!string.Equals(Convert.ToString(item["name"]).Replace("-", "_"), field, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!string.Equals(Convert.ToString(item["view"]).Trim(), view, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!string.Equals(Convert.ToString(item["view"]).Trim(), itemView, StringComparison.OrdinalIgnoreCase)) continue;
                     DateTime at = d[1] is DateTime t ? t : DateTime.MinValue;
                     if (best == null || at > bestAt) { best = item["dashboard"] as JObject; bestAt = at; }
                 }
             }
+            string made = best == null ? "" : Convert.ToString(best["view"]).Trim();
+            if (made.Length > 0 && !string.Equals(made, used, StringComparison.OrdinalIgnoreCase)) return null;
             return best;
+        }
+
+        /// <summary>The safety check's reason said about "it" (this form's view), the same words as the Form Builder's red message
+        /// (epfDashWhy): "SV_X has no company column ... It is not offered." -> "it has no company column ...".</summary>
+        internal static string Why(string view, string error)
+        {
+            string r = Regex.Replace(error ?? "", @"\s*It is not offered\.?$", "");
+            r = Regex.Replace(r, @", so it is not offered for dashboards\.?$", ".");
+            if (r.StartsWith(view + " ", StringComparison.OrdinalIgnoreCase)) r = "it " + r.Substring(view.Length + 1);
+            else if (r.StartsWith(view + "'s ", StringComparison.OrdinalIgnoreCase)) r = "its " + r.Substring(view.Length + 3);
+            else if (r.StartsWith("There is no view called", StringComparison.Ordinal)) r = "there is no view with that name in the database.";
+            return r;
         }
 
         static JObject Fail(string error) { return new JObject { ["ok"] = false, ["error"] = error }; }
